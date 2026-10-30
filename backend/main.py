@@ -6,6 +6,11 @@ from hub_socle import create_app, register_settings_extra
 # capture est "stale" et lève AttributeError au runtime, ticket C2 2.22.4).
 register_settings_extra({
     "ITEMS_MAX_NAME_LENGTH": (int, 120),
+    # Validation socle (module validation/) — cf. .env.example
+    "M2M_PEER_SLUG": (str, "telephonie"),
+    "VALIDATION_ALLOW_FULL": (bool, False),
+    "VALIDATION_CHECK_TIMEOUT": (float, 10.0),
+    "NOTIF_TEST_USER": (str, "banc-test"),
 })
 
 # Le socle monte un CRUD démo /api/items (hub_socle.routes.items, table
@@ -19,5 +24,6 @@ from hub_socle.routes.items import router as _demo_items_router  # noqa: E402
 _demo_items_router.routes.clear()
 
 from routes.items import router as items_router  # noqa: E402
+from routes.validation import router as validation_router  # noqa: E402
 
-app = create_app(routers=[items_router])
+app = create_app(routers=[items_router, validation_router])

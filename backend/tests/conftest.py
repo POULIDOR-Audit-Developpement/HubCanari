@@ -133,3 +133,18 @@ async def authenticated_client(app_with_db, mock_hub_auth) -> AsyncGenerator[Asy
             headers={"Authorization": "Bearer mock_token"},
         ) as ac:
             yield ac
+
+
+@pytest.fixture
+async def admin_client(app_with_db, mock_hub_auth) -> AsyncGenerator[AsyncClient, None]:
+    """Client authentifié admin (root, rôle admin) — endpoints de gestion/validation."""
+    mock_hub_auth.decode_token.return_value = create_mock_token(
+        username="root", app_role="admin"
+    )
+    async with app_with_db.router.lifespan_context(app_with_db):
+        async with AsyncClient(
+            transport=ASGITransport(app=app_with_db),
+            base_url="http://test",
+            headers={"Authorization": "Bearer mock_admin_token"},
+        ) as ac:
+            yield ac
