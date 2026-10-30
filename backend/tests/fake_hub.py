@@ -30,6 +30,11 @@ def build_fake_hub_app(jwks: dict, sse_mode: str = "events") -> FastAPI:
         from fastapi.responses import RedirectResponse
         return RedirectResponse(url="/login?next=canary", status_code=302)
 
+    @app.get("/oidc/authorize")
+    async def oidc_authorize():
+        from fastapi.responses import RedirectResponse
+        return RedirectResponse(url="/login?callback=resume", status_code=302)
+
     @app.get("/api/events/stream")
     async def events_stream():
         if sse_mode == "silent":

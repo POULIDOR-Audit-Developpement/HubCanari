@@ -49,8 +49,8 @@ async def hub_silent(monkeypatch, tmp_path):
     get_settings.cache_clear()
 
 
-def make_ctx(timeout_s: float = 5.0) -> ValidationContext:
-    return ValidationContext(profile="full", peer_slug=PEER, admin_token="",
+def make_ctx(profile: str = "full", timeout_s: float = 5.0) -> ValidationContext:
+    return ValidationContext(profile=profile, peer_slug=PEER, admin_token="",
                              http=None, timeout_s=timeout_s)
 
 
@@ -64,9 +64,10 @@ async def self_ctx(app_with_db, token="Bearer mock_admin_token") -> ValidationCo
 class TestSsoFlow:
     async def test_safe_discovery_pass(self, hub):
         from validation.checks.sso_flow import sso_flow_check
-        result = await sso_flow_check(make_ctx())
+        result = await sso_flow_check(make_ctx(profile="safe"))
         assert result.status == "pass", result.details
         assert result.details.get("issuer")
+        assert "authorize_status" not in result.details  # part passive en safe
 
     async def test_unjoinable_hub_fails(self, monkeypatch):
         monkeypatch.setattr("hub_socle.config.Settings.hub_api_internal_url",
@@ -143,6 +144,8 @@ class TestBackupRestore:
 
 class TestOutbox:
     async def test_delivered_pass(self, app_with_db, db, monkeypatch):
+        monkeypatch.setattr(hub_client, "get_service_by_slug",
+                            AsyncMock(return_value=_svc(PEER)))
         monkeypatch.setattr(hub_client, "call_discovered_service_with_guarantee",
                             AsyncMock(return_value=1))
         # seed : message #1 déjà délivré
@@ -163,6 +166,8 @@ class TestOutbox:
         assert result.status == "pass", result.details
 
     async def test_stuck_queued_fails(self, app_with_db, db, monkeypatch):
+        monkeypatch.setattr(hub_client, "get_service_by_slug",
+                            AsyncMock(return_value=_svc(PEER)))
         monkeypatch.setattr(hub_client, "call_discovered_service_with_guarantee",
                             AsyncMock(return_value=2))
         from hub_socle.models_core import OutboxMessage
