@@ -1,16 +1,18 @@
 """Hub de test ASGI in-process — endpoints réels servis par uvicorn (port éphémère).
 
-Étendu par Task 6 (SSE, messages M2M) ; ici : JWKS (PyJWKClient réel) + OIDC.
+JWKS (PyJWKClient réel) · OIDC · SSE (/api/events/stream, mode events|silent) ·
+POST /api/messages/m2m/send (enregistre headers+payload dans app.state.received).
 """
 import asyncio
 
 import uvicorn
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
+from fastapi.responses import StreamingResponse
 
 
-def build_fake_hub_app(jwks: dict) -> FastAPI:
+def build_fake_hub_app(jwks: dict, sse_mode: str = "events") -> FastAPI:
     app = FastAPI()
-    app.state.received = []  # payloads POST enregistrés (Task 6)
+    app.state.received = []  # payloads POST enregistrés
 
     @app.get("/api/auth/.well-known/jwks.json")
     async def jwks_endpoint():
@@ -22,6 +24,34 @@ def build_fake_hub_app(jwks: dict) -> FastAPI:
             "issuer": "http://test-hub",
             "jwks_uri": "/api/auth/.well-known/jwks.json",
         }
+
+    @app.get("/api/auth/authorize")
+    async def authorize():
+        from fastapi.responses import RedirectResponse
+        return RedirectResponse(url="/login?next=canary", status_code=302)
+
+    @app.get("/api/events/stream")
+    async def events_stream():
+        if sse_mode == "silent":
+            async def silent():
+                await asyncio.sleep(3600)
+                yield ""
+            return StreamingResponse(silent(), media_type="text/event-stream")
+
+        async def gen():
+            yield "event: heartbeat\ndata: {}\n\n"
+            yield 'event: user_message\ndata: {"title": "canary"}\n\n'
+        return StreamingResponse(gen(), media_type="text/event-stream",
+                                 headers={"Cache-Control": "no-cache"})
+
+    @app.post("/api/messages/m2m/send")
+    async def m2m_send(request: Request):
+        app.state.received.append({
+            "authorization": request.headers.get("authorization", ""),
+            "x_slug": request.headers.get("x-slug", ""),
+            "payload": await request.json(),
+        })
+        return {"sent": 1, "message_ids": [1], "sender_app": "canary-socle"}
 
     return app
 

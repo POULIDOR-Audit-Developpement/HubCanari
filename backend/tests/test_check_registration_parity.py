@@ -58,6 +58,6 @@ class TestChecksRegistry:
     def test_safe_checks_registered(self):
         from validation import checks as checks_pkg
         from validation import runner as runner_module
-        assert len(runner_module.CHECKS) >= 3
+        assert len(runner_module.CHECKS) >= 9
         modes = {mode for mode, _, _ in runner_module.CHECKS}
-        assert modes == {"safe"}  # Task 4 : que des checks safe
+        assert modes == {"safe", "full"}  # 6 safe + 6 full (Task 6)
