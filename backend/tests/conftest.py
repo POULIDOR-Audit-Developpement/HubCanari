@@ -24,6 +24,16 @@ os.environ["HUB_API_PORT"] = "1"
 os.environ["POSTGRES_HOST"] = "127.0.0.1"
 os.environ["POSTGRES_PORT"] = "1"
 
+# === Validation socle (module validation) ===
+import hub_socle  # OK avant imports métier : la lib ne lit pas l'env à l'import
+
+os.environ["APP_SOCLE_VERSION"] = hub_socle.__version__
+os.environ["M2M_PEER_SLUG"] = "telephonie-test"
+os.environ["VALIDATION_ALLOW_FULL"] = "true"
+os.environ["VALIDATION_CHECK_TIMEOUT"] = "10"
+os.environ["NOTIF_TEST_USER"] = "banc-test"
+os.environ["SSL_DIR"] = tempfile.mkdtemp(prefix="canary_ssl_")
+
 sys.path.insert(0, ".")
 
 import pytest

@@ -1,0 +1,5 @@
+# Dépendances M2M de l'app canary-socle, poussées au Hub au register
+# (hub_client._load_depends_yaml -> POST /api/apps/dependencies).
+depends_on:
+  - slug: telephonie
+    note: "Pair M2M du check m2m_call (annuaire téléphonique)"
