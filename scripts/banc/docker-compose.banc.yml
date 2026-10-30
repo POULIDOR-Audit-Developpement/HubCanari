@@ -1,0 +1,21 @@
+# Override banc : republie les ports du Hub de test (l'overlay docker-compose.test.yml
+# les coupe) sur des conteneurs renommés — jamais de collision avec la prod.
+services:
+  db:
+    container_name: hub-banc-db
+  hub-api:
+    container_name: hub-banc-api
+    ports: !override
+      - "${HUB_API_PORT:-18000}:8000"
+  hub-frontend:
+    container_name: hub-banc-frontend
+    ports: !override
+      - "${HUB_FRONTEND_PORT:-18080}:80"
+      - "${HUB_HTTPS_PORT:-18443}:443"
+
+networks:
+  hub-network:
+    ipam:
+      config:
+        # Banc : sous-réseau DÉDIÉ (10.99/16 = stack pouly-test résiduelle)
+        - subnet: 10.98.0.0/16

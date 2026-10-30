@@ -89,6 +89,11 @@ services:
       - DEBUG=${DEBUG:-false}
       - IS_SHARED=${IS_SHARED:-false}
       - UPLOADS_DIR=/app/uploads
+      # Validation socle (canary) — cf. .env.example
+      - VALIDATION_ALLOW_FULL=${VALIDATION_ALLOW_FULL:-false}
+      - M2M_PEER_SLUG=${M2M_PEER_SLUG:-telephonie}
+      - VALIDATION_CHECK_TIMEOUT=${VALIDATION_CHECK_TIMEOUT:-10}
+      - NOTIF_TEST_USER=${NOTIF_TEST_USER:-banc-test}
       # Répertoire ssl/ vu de cert_sync.py (volume partagé ./ssl:/app/ssl).
       - SSL_DIR=/app/ssl
       # Métier canary-socle — lu au boot via register_settings_extra

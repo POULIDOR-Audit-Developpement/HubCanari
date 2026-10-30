@@ -20,8 +20,11 @@ _last_report: Optional[dict] = None
 
 async def _run_one(mode: str, severity: str, check_fn, ctx: ValidationContext) -> CheckResult:
     start = time.monotonic()
+    # Budget par check : override optionnel via attribut `check_timeout`
+    # (ex. sse_stream : le ping Hub ~15 s × 2 connexions), sinon ctx.timeout_s.
+    budget = float(getattr(check_fn, "check_timeout", 0) or ctx.timeout_s)
     try:
-        result = await asyncio.wait_for(check_fn(ctx), timeout=ctx.timeout_s)
+        result = await asyncio.wait_for(check_fn(ctx), timeout=budget)
     except asyncio.TimeoutError:
         elapsed = int((time.monotonic() - start) * 1000)
         return CheckResult(check=check_fn.__name__.removesuffix("_check"),

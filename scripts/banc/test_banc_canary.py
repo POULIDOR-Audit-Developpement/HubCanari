@@ -93,9 +93,14 @@ class TestBootTeardown:
         import banc_canary as bc
         calls = []
         monkeypatch.setattr(bc, "_run", lambda cmd, **k: calls.append(cmd) or (0))
-        bc.teardown(tmp_path, tmp_path, keep=False)
+        (tmp_path / ".env.banc").write_text("APP_SLUG=x\n")          # app banc présente
+        hub_dir = tmp_path / "hub"
+        hub_dir.mkdir()
+        (hub_dir / ".env.banc").write_text("HUB_API_PORT=18000\n")   # hub banc présent
+        bc.teardown(hub_dir, tmp_path, keep=False)
         joined = [" ".join(c) for c in calls]
         assert any("down" in j and "-v" in j.split() for j in joined)
+        assert len(calls) == 2  # app + hub
 
     def test_teardown_keep_leaves_up(self, tmp_path, monkeypatch):
         import banc_canary as bc

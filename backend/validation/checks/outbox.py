@@ -24,6 +24,12 @@ async def outbox_check(ctx) -> CheckResult:
                            details=details)
 
     try:
+        service = await hub_client.get_service_by_slug(ctx.peer_slug)
+        if service is None:
+            # Pair absent : la remise réelle ne peut pas être exercée (warn —
+            # le banc --with-telephonie la couvre en conditions complètes).
+            return _done("warn", {"reason": f"pair {ctx.peer_slug} absent de la découverte",
+                                  "peer": ctx.peer_slug})
         msg_id = await hub_client.call_discovered_service_with_guarantee(
             ctx.peer_slug, "/api/m2m/stats", method="GET", payload=None)
         if not msg_id:

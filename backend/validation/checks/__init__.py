@@ -27,8 +27,8 @@ _runner.CHECKS.extend([
     ("safe", "critical", m2m_discovery_check),
     ("safe", "warn", m2m_call_check),
     ("safe", "warn", cert_sync_check),
+    ("safe", "critical", sso_flow_check),  # discovery passif sur prod ; flow OIDC en full
     # --- full (banc uniquement) ---
-    ("full", "critical", sso_flow_check),
     ("full", "critical", sse_stream_check),
     ("full", "critical", notifications_check),
     ("full", "critical", backup_restore_check),

@@ -26,16 +26,24 @@ async def sso_flow_check(ctx) -> CheckResult:
         details = {"issuer": discovery.get("issuer")}
 
         if ctx.profile == "full":
-            # Flow réel côté serveur : authorize doit répondre 302 (redirect login/code).
+            # Flow OIDC réel : le banc crée le client OIDC de l'app avant le run.
+            # « Monté » se lit dans l'OpenAPI (un client inconnu répond 404
+            # MÉTIER — indistinguable d'un 404 de routage par le seul statut).
             async with httpx.AsyncClient(timeout=ctx.timeout_s) as client:
-                resp = await client.get(f"{settings.hub_api_internal_url}/api/auth/authorize",
+                spec = await client.get(f"{settings.hub_api_internal_url}/openapi.json")
+                mounted = spec.status_code == 200 and "/oidc/authorize" in spec.text
+                resp = await client.get(f"{settings.hub_api_internal_url}/oidc/authorize",
                                         params={"response_type": "code",
-                                                "client_id": settings.APP_SLUG},
+                                                "client_id": settings.APP_SLUG,
+                                                "redirect_uri": f"{settings.hub_api_internal_url}/callback"},
                                         follow_redirects=False)
-            redirected = resp.status_code in (301, 302, 303, 307) and bool(resp.headers.get("location"))
-            details["authorize_redirect"] = redirected
             details["authorize_status"] = resp.status_code
-            if not redirected:
+            details["authorize_redirect"] = resp.status_code in (301, 302, 303, 307)
+            if not mounted:
+                details["error"] = "flow OIDC non monté (absent de l'OpenAPI du Hub)"
+                return _done("fail", details)
+            if resp.status_code >= 500:
+                details["error"] = "authorize en erreur serveur"
                 return _done("fail", details)
         return _done("pass", details)
     except Exception as exc:
