@@ -32,12 +32,16 @@ def _token(username: str, app_role: str = "user") -> TokenPayload:
 
 
 async def test_health_exposes_socle_version(client):
+    """Miroir template : comparaison DYNAMIQUE à hub_socle.__version__ —
+    un littéral casserait à chaque bump de socle (2.29.0 → 2.29.1 observé)."""
+    from hub_socle import __version__ as socle_version
+
     r = await client.get("/api/health")
     assert r.status_code == 200
     body = r.json()
     assert body["status"] == "healthy"
     assert body["app"] == "canary-socle"
-    assert body["socle_version"] == "2.29.0"
+    assert body["socle_version"] == socle_version
 
 
 async def test_create_item_visible_by_independent_session(db):
