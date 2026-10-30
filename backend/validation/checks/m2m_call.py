@@ -3,6 +3,7 @@
 Pair absent / injoignable → `warn` (jamais fail critical : un Hub de prod
 peut légitimement ne pas déployer le pair).
 """
+import asyncio
 import time
 
 from hub_socle.hub_client import hub_client
@@ -23,8 +24,15 @@ async def m2m_call_check(ctx) -> CheckResult:
                            details=details)
 
     try:
-        result = await hub_client.call_discovered_service(
-            ctx.peer_slug, M2M_PROBE_ENDPOINT, method="GET", timeout=ctx.timeout_s)
+        # Timeout interne < budget runner (I2 review) : un pair qui accepte
+        # TCP sans répondre doit produire un `warn` du CHECK, pas un fail
+        # générique de wait_for runner. wait_for couvre le cas quel que soit
+        # le comportement du client sous-jacent.
+        result = await asyncio.wait_for(
+            hub_client.call_discovered_service(
+                ctx.peer_slug, M2M_PROBE_ENDPOINT, method="GET",
+                timeout=max(ctx.timeout_s * 0.8, 0.5)),
+            timeout=max(ctx.timeout_s * 0.8, 0.5))
         if isinstance(result, dict):
             return _done("pass", {"peer": ctx.peer_slug, "endpoint": M2M_PROBE_ENDPOINT,
                                   "response_keys": sorted(result.keys())[:8]})

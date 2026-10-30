@@ -38,3 +38,19 @@ def render_markdown(report: dict, extras: Optional[list[tuple[str, str]]] = None
             lines.append(f"- **{key}** : {value}")
     lines.append("")
     return "\n".join(lines)
+
+
+class ParityVerdict:
+    def __init__(self, ok: bool, message: str):
+        self.ok = ok
+        self.message = message
+
+
+def check_parity(exec_version: str, expected: str) -> ParityVerdict:
+    """Compare la version du paquet hub_socle DANS l'image (docker exec) à la
+    version attendue (APP_SOCLE_VERSION du .env banc). Asserte — pas seulement
+    affiche (I1 review : la parité était tautologique)."""
+    message = f"image={exec_version!r} vs attendu={expected!r}"
+    if exec_version.startswith("ERREUR"):
+        return ParityVerdict(False, f"docker exec a échoué — {message}")
+    return ParityVerdict(exec_version == expected, message)

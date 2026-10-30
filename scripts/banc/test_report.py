@@ -55,3 +55,23 @@ class TestRenderMarkdown:
         assert "fail" in md
         assert "parité image" in md and "2.29.0 == 2.29.0" in md
         assert "2 pass" in md or "pass" in md  # résumé présent
+
+
+class TestCheckParity:
+    """I1 review : la parité image↔.env doit ASSERTER, pas seulement afficher."""
+
+    def test_aligned_ok(self):
+        from report import check_parity
+        verdict = check_parity(exec_version="2.29.0", expected="2.29.0")
+        assert verdict.ok is True
+
+    def test_divergence_ko(self):
+        from report import check_parity
+        verdict = check_parity(exec_version="2.29.0", expected="2.29.1")
+        assert verdict.ok is False
+        assert "2.29.0" in verdict.message and "2.29.1" in verdict.message
+
+    def test_exec_error_ko(self):
+        from report import check_parity
+        verdict = check_parity(exec_version="ERREUR: import failed", expected="2.29.0")
+        assert verdict.ok is False

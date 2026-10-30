@@ -94,10 +94,13 @@ class TestSseStream:
         assert result.status == "pass", result.details
         assert result.details.get("reconnected") is True
 
-    async def test_silent_stream_times_out(self, hub_silent):
-        """Review Focus #3 : flux muet → fail timeout (jamais de hang)."""
+    async def test_silent_stream_times_out(self, hub_silent, monkeypatch):
+        """Review Focus #3 : flux muet → fail timeout (jamais de hang).
+        Plancher de lecture réduit à 0,5 s pour un test rapide (I3 review)."""
+        import validation.checks.sse_stream as sse_module
+        monkeypatch.setattr(sse_module, "SSE_READ_FLOOR_S", 0.5)
         from validation.checks.sse_stream import sse_stream_check
-        result = await sse_stream_check(make_ctx(timeout_s=1.0))
+        result = await sse_stream_check(make_ctx(timeout_s=0.3))
         assert result.status == "fail"
         assert result.details.get("timeout") is True
 
@@ -144,15 +147,17 @@ class TestBackupRestore:
 
 class TestOutbox:
     async def test_delivered_pass(self, app_with_db, db, monkeypatch):
+        """Vocabulaire RÉEL du worker socle : pending → in_progress → delivered
+        (jamais "sent" — C1 review)."""
         monkeypatch.setattr(hub_client, "get_service_by_slug",
                             AsyncMock(return_value=_svc(PEER)))
         monkeypatch.setattr(hub_client, "call_discovered_service_with_guarantee",
                             AsyncMock(return_value=1))
-        # seed : message #1 déjà délivré
+        # seed : message #1 délivré par le worker (statut réel "delivered")
         from hub_socle.models_core import OutboxMessage
         async with db() as session:
             session.add(OutboxMessage(id=1, target_url="http://pair/api/m2m/stats",
-                                      method="GET", status="sent"))
+                                      method="GET", status="delivered"))
             await session.commit()
         # injection de la session test (dependency injection par monkeypatch)
         import validation.checks.outbox as outbox_module
@@ -165,7 +170,31 @@ class TestOutbox:
         result = await outbox_check(make_ctx())
         assert result.status == "pass", result.details
 
-    async def test_stuck_queued_fails(self, app_with_db, db, monkeypatch):
+    async def test_worker_failed_fails_fast(self, app_with_db, db, monkeypatch):
+        """Worker → status `failed` : fail IMMÉDIAT avec last_error (pas d'attente)."""
+        monkeypatch.setattr(hub_client, "get_service_by_slug",
+                            AsyncMock(return_value=_svc(PEER)))
+        monkeypatch.setattr(hub_client, "call_discovered_service_with_guarantee",
+                            AsyncMock(return_value=3))
+        from hub_socle.models_core import OutboxMessage
+        async with db() as session:
+            session.add(OutboxMessage(id=3, target_url="http://pair/api/m2m/stats",
+                                      method="GET", status="failed",
+                                      last_error="connect timeout"))
+            await session.commit()
+        import validation.checks.outbox as outbox_module
+
+        async def override_get_db():
+            async with db() as session:
+                yield session
+        monkeypatch.setattr(outbox_module, "get_db", override_get_db)
+        from validation.checks.outbox import outbox_check
+        result = await outbox_check(make_ctx())
+        assert result.status == "fail"
+        assert result.details.get("last_status") == "failed"
+
+    async def test_stuck_pending_fails(self, app_with_db, db, monkeypatch):
+        """Statut initial réel `pending` resté en l'état → fail après budget."""
         monkeypatch.setattr(hub_client, "get_service_by_slug",
                             AsyncMock(return_value=_svc(PEER)))
         monkeypatch.setattr(hub_client, "call_discovered_service_with_guarantee",
@@ -173,7 +202,7 @@ class TestOutbox:
         from hub_socle.models_core import OutboxMessage
         async with db() as session:
             session.add(OutboxMessage(id=2, target_url="http://pair/api/m2m/stats",
-                                      method="GET", status="queued"))
+                                      method="GET", status="pending"))
             await session.commit()
         import validation.checks.outbox as outbox_module
 
@@ -184,7 +213,7 @@ class TestOutbox:
         from validation.checks.outbox import outbox_check
         result = await outbox_check(make_ctx(timeout_s=1.0))
         assert result.status == "fail"
-        assert result.details.get("last_status") == "queued"
+        assert result.details.get("last_status") == "pending"
 
 
 class TestHubsyncEvents:

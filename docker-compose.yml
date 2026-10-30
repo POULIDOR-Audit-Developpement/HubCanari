@@ -89,6 +89,8 @@ services:
       - DEBUG=${DEBUG:-false}
       - IS_SHARED=${IS_SHARED:-false}
       - UPLOADS_DIR=/app/uploads
+      # Version socle attendue (parité image↔env↔health, check socle_parity)
+      - APP_SOCLE_VERSION=${APP_SOCLE_VERSION}
       # Validation socle (canary) — cf. .env.example
       - VALIDATION_ALLOW_FULL=${VALIDATION_ALLOW_FULL:-false}
       - M2M_PEER_SLUG=${M2M_PEER_SLUG:-telephonie}

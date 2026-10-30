@@ -11,6 +11,11 @@ from hub_socle.hub_client import hub_client
 
 from validation.models import CheckResult
 
+# Plancher de lecture : le ping Hub arrive ~15 s par connexion. Constante
+# module pour être monkeypatchée dans les tests (sinon le test « flux muet »
+# coûte 20 s — I3 review).
+SSE_READ_FLOOR_S = 20.0
+
 
 async def _read_first_event(client: httpx.AsyncClient, url: str, headers: dict) -> str:
     """Ouvre le flux et retourne le premier chunk SSE (data: OU event:)."""
@@ -47,7 +52,7 @@ async def sse_stream_check(ctx) -> CheckResult:
         # on consomme donc avec le token de l'appelant (le front app fait pareil),
         # pas avec le token M2M de l'app. Le ping Hub arrive ~15s : la lecture
         # du premier événement a donc un plancher de 20s.
-        read_timeout = max(ctx.timeout_s, 20.0)
+        read_timeout = max(ctx.timeout_s, SSE_READ_FLOOR_S)
         headers = {"Authorization": ctx.admin_token,
                    "X-Slug": settings.APP_SLUG, "Accept": "text/event-stream"}
         async with httpx.AsyncClient(timeout=read_timeout + 2.0) as client:

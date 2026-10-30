@@ -69,6 +69,30 @@ class TestM2mCall:
         result = await m2m_call_check(ctx)
         assert result.status == "warn"
 
+    async def test_hanging_peer_warn_not_runner_fail(self, app_with_db, monkeypatch):
+        """Review Focus #2 (I2 review) : pair qui ACCEPTE sans répondre → le
+        timeout INTERNE du check doit fire avant le budget runner → `warn`
+        (pas un fail générique de wait_for runner)."""
+        import asyncio
+
+        from validation import runner as runner_module
+        from validation.checks.m2m_call import m2m_call_check
+
+        async def _hang(*a, **k):
+            await asyncio.sleep(30)
+
+        monkeypatch.setattr(hub_client_ref(), "call_discovered_service",
+                            AsyncMock(side_effect=_hang))
+        monkeypatch.setattr(runner_module, "CHECKS", [("safe", "warn", m2m_call_check)])
+        monkeypatch.setenv("VALIDATION_CHECK_TIMEOUT", "1")
+        get_settings.cache_clear()
+        try:
+            report = await runner_module.run_validation(app_with_db, "safe", "tok")
+        finally:
+            get_settings.cache_clear()
+        result = report["results"][0]
+        assert result.status == "warn", result.details
+
 
 def hub_client_ref():
     from hub_socle.hub_client import hub_client

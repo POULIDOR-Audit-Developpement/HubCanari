@@ -347,9 +347,15 @@ def run_full_banc(keep: bool = False, skip_hub_boot: bool = False) -> int:
             print(f"❌ run validation: HTTP {status} {str(report)[:300]}")
             return 1
 
-        # Extras banc : parité du paquet DANS l'image + depends côté Hub
+        # Extras banc : parité du paquet DANS l'image (ASSERTÉE, I1 review) + depends côté Hub
         parity = docker_exec_parity(f"{banc_slug('canary-socle')}-api")
-        extras.append(("parité paquet dans l'image", f"hub_socle={parity}"))
+        expected_socle = _env_banc_value(REPO_ROOT / ".env.banc", "APP_SOCLE_VERSION")
+        verdict = report_module.check_parity(parity, expected_socle)
+        extras.append((("✅" if verdict.ok else "❌") + " parité paquet dans l'image",
+                       verdict.message))
+        if not verdict.ok:
+            print(f"❌ parité image↔env divergente : {verdict.message}")
+            return 1
         extras.append(("depends.yaml côté Hub",
                        hub_app_depends(admin_token, banc_slug("canary-socle"))))
 
@@ -371,3 +377,10 @@ def main(argv: list) -> int:
 
 if __name__ == "__main__":
     sys.exit(main(sys.argv[1:]))
+
+
+def _env_banc_value(env_path: Path, key: str) -> str:
+    for line in env_path.read_text().splitlines():
+        if line.startswith(f"{key}="):
+            return line.split("=", 1)[1].strip()
+    return ""

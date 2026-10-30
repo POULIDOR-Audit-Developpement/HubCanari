@@ -1,5 +1,6 @@
 """Check outbox — remise EFFECTIVE : enqueue garanti vers le pair puis polling
-de la table outbox jusqu'à status='sent' (worker outbox du lifespan).
+de la table outbox jusqu'au statut RÉEL du worker socle :
+`pending → in_progress → delivered` (jamais "sent") ; `failed` ⇒ fail immédiat.
 """
 import asyncio
 import time
@@ -23,6 +24,16 @@ async def outbox_check(ctx) -> CheckResult:
                            duration_ms=int((time.monotonic() - start) * 1000),
                            details=details)
 
+    async def _read_status(msg_id: int) -> str:
+        gen = get_db()
+        try:
+            session = await gen.__anext__()
+            row = (await session.execute(
+                select(OutboxMessage).where(OutboxMessage.id == msg_id))).scalar_one_or_none()
+            return row.status if row else "missing"
+        finally:
+            await gen.aclose()
+
     try:
         service = await hub_client.get_service_by_slug(ctx.peer_slug)
         if service is None:
@@ -36,15 +47,17 @@ async def outbox_check(ctx) -> CheckResult:
             return _done("fail", {"error": "enqueue outbox sans id (guarantee)",
                                   "peer": ctx.peer_slug})
 
-        deadline = time.monotonic() + ctx.timeout_s
+        # Timeout interne < budget runner (I2 review) : le check garde la main
+        # sur son propre verdict au lieu de se faire couper en fail générique.
+        deadline = time.monotonic() + max(ctx.timeout_s * 0.8, 1.0)
         last_status = "unknown"
         while time.monotonic() < deadline:
-            async for session in get_db():
-                row = (await session.execute(
-                    select(OutboxMessage).where(OutboxMessage.id == msg_id))).scalar_one_or_none()
-                last_status = row.status if row else "missing"
-            if last_status == "sent":
+            last_status = await _read_status(msg_id)
+            if last_status == "delivered":
                 return _done("pass", {"msg_id": msg_id, "peer": ctx.peer_slug})
+            if last_status == "failed":
+                return _done("fail", {"msg_id": msg_id, "last_status": "failed",
+                                      "peer": ctx.peer_slug})
             await asyncio.sleep(POLL_INTERVAL_S)
         return _done("fail", {"msg_id": msg_id, "last_status": last_status,
                               "error": "message non délivré dans le délai"})
