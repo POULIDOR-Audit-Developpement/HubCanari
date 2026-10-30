@@ -259,8 +259,14 @@ def assign_admin_role(token: str, slug: str, app_id: int, user_id: int = 1) -> N
     if not app_id:
         print(f"⚠️ assignation: pas d'id Hub pour {slug}")
         return
-    status, body = _http("POST", f"{HUB_URL}/api/users/{user_id}/apps", token=token,
-                         json_body={"assignments": [{"app_id": app_id, "role": "admin"}]})
+    # Retry : l'approve peut committer avec un léger délai (404 flaky observé).
+    for attempt in range(1, 4):
+        status, body = _http("POST", f"{HUB_URL}/api/users/{user_id}/apps", token=token,
+                             json_body={"assignments": [{"app_id": app_id, "role": "admin"}]})
+        if status in (200, 201):
+            break
+        print(f"⚠️ assignation tentative {attempt}/3: {status} {str(body)[:120]}")
+        time.sleep(2)
     print(f"{'✅' if status in (200, 201) else '⚠️'} assignation admin/{slug}: "
           f"{status} {str(body)[:120]}")
 
@@ -335,7 +341,7 @@ def run_full_banc(keep: bool = False, skip_hub_boot: bool = False) -> int:
         # on redémarre l'api pour que l'émission PKI se fasse avec le SA actif.
         _run(["docker", "compose", "-p", APP_PROJECT, "--env-file", ".env.banc",
               "restart", "api"], cwd=REPO_ROOT, capture=True)
-        if not wait_health(f"{APP_URL}/api/health", timeout_s=120):
+        if not wait_health(f"{APP_URL}/api/health", timeout_s=180):
             print("❌ app banc non healthy après restart")
             return 1
         time.sleep(10)  # tick cert_sync du boot + register stable
@@ -375,8 +381,6 @@ def main(argv: list) -> int:
     return run_full_banc(keep=keep, skip_hub_boot=skip_hub)
 
 
-if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:]))
 
 
 def _env_banc_value(env_path: Path, key: str) -> str:
@@ -384,3 +388,7 @@ def _env_banc_value(env_path: Path, key: str) -> str:
         if line.startswith(f"{key}="):
             return line.split("=", 1)[1].strip()
     return ""
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
