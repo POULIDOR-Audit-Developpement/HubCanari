@@ -2,11 +2,13 @@ import { useState } from 'react'
 import { useAuth, useConfig, useApiQuery, useApiMutation } from '@poulidor/hub-socle'
 import { LoginPrompt } from '@poulidor/hub-socle'
 import { MessageBanner } from '@poulidor/hub-socle'
+import ValidationPage from './pages/ValidationPage.jsx'
 
 function App() {
   const config = useConfig()
   const { isAuthenticated } = useAuth()
   const [name, setName] = useState('')
+  const [tab, setTab] = useState('items')
 
   // Lecture authentifiée : Bearer injecté automatiquement, no-op si non connecté
   // (auth: true → requête désactivée sans token), refresh auto sur 401.
@@ -50,6 +52,30 @@ function App() {
       ) : (
         <>
           <h1>Canary Socle</h1>
+          <nav style={{ display: 'flex', gap: 8, marginBottom: 16 }} aria-label="Navigation">
+            <button
+              onClick={() => setTab('items')}
+              aria-pressed={tab === 'items'}
+              style={tab === 'items'
+                ? { fontWeight: 700, borderBottom: '2px solid var(--hub-color-primary)' }
+                : {}}
+            >
+              Items
+            </button>
+            <button
+              onClick={() => setTab('validation')}
+              aria-pressed={tab === 'validation'}
+              style={tab === 'validation'
+                ? { fontWeight: 700, borderBottom: '2px solid var(--hub-color-primary)' }
+                : {}}
+            >
+              Validation socle
+            </button>
+          </nav>
+          {tab === 'validation' ? (
+            <ValidationPage />
+          ) : (
+            <>
           <form onSubmit={submitAdd} style={{ display: 'flex', gap: 8, margin: '16px 0' }}>
             <input
               value={name}
@@ -69,6 +95,8 @@ function App() {
               </li>
             ))}
           </ul>
+            </>
+          )}
         </>
       )}
     </div>
