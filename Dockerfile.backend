@@ -1,0 +1,6 @@
+# Canary Socle — app fine sur socle POULIDOR
+# (cf. docs/REFERENCE-APP-FINE.md — le socle complet vient de l'image)
+ARG SOCLE_VERSION
+FROM poulidor/socle-api:${SOCLE_VERSION}
+COPY backend/ /app/
+COPY VERSION /app/VERSION
