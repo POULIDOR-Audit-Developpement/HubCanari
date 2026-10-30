@@ -11,6 +11,7 @@ from hub_socle.config import get_settings
 from starlette.responses import JSONResponse
 
 from validation import runner
+from validation import checks  # noqa: F401  # enregistre les checks dans runner.CHECKS
 
 router = APIRouter(prefix="/api/validation", tags=["Validation socle"])
 

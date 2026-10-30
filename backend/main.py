@@ -6,6 +6,9 @@ from hub_socle import create_app, register_settings_extra
 # capture est "stale" et lève AttributeError au runtime, ticket C2 2.22.4).
 register_settings_extra({
     "ITEMS_MAX_NAME_LENGTH": (int, 120),
+    # Version socle attendue (alignée par scripts/sync_socle_version.py) ;
+    # défaut = paquet importé → alignée par construction si .env muet.
+    "APP_SOCLE_VERSION": (str, __import__("hub_socle").__version__),
     # Validation socle (module validation/) — cf. .env.example
     "M2M_PEER_SLUG": (str, "telephonie"),
     "VALIDATION_ALLOW_FULL": (bool, False),
