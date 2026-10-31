@@ -335,12 +335,19 @@ def create_oidc_client_with_secret(token: str, slug: str) -> str:
     Appelé AVANT le boot de l'app : le secret voyage dans l'env du conteneur
     (VALIDATION_OIDC_CLIENT_SECRET) pour le check oidc_full.
     """
-    status, body = _http("POST", f"{HUB_URL}/api/oidc/clients", token=token,
-                         json_body={"name": slug, "client_id": slug,
-                                    "redirect_uris": [f"{APP_URL}/callback",
-                                                      f"http://{_lan_ip()}:{APP_API_PORT}/callback",
-                                                      "http://localhost:14300/callback"],
-                                    "auto_approve": True})
+    status, body = None, None
+    for attempt in range(1, 4):
+        status, body = _http("POST", f"{HUB_URL}/api/oidc/clients", token=token,
+                             json_body={"name": slug, "client_id": slug,
+                                        "redirect_uris": [f"{APP_URL}/callback",
+                                                          f"http://{_lan_ip()}:{APP_API_PORT}/callback",
+                                                          "http://localhost:14300/callback"],
+                                        "auto_approve": True})
+        if status in (201, 200, 400, 409):
+            break
+        print(f"⚠️ création client OIDC tentative {attempt}/3: {status} "
+              f"{str(body)[:120]}")
+        time.sleep(3)
     if status not in (201, 200, 400, 409):
         print(f"⚠️ création client OIDC: {status} {str(body)[:150]}")
         return ""
