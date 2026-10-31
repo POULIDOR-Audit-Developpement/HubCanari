@@ -31,7 +31,7 @@ async def audit_trail_check(ctx) -> CheckResult:
             "GET", "/api/audit/logs", ctx.admin_token,
             params={"days": 7, "page_size": 200},
             timeout=ctx.timeout_s)
-        codes["unfiltered"] = status_code
+        codes = {"unfiltered": status_code}
         logs = (payload or {}).get("logs", []) if isinstance(payload, dict) else []
         traces = [l for l in logs
                   if slug in str(l.get("target", ""))
