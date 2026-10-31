@@ -14,6 +14,13 @@ register_settings_extra({
     "VALIDATION_ALLOW_FULL": (bool, False),
     "VALIDATION_CHECK_TIMEOUT": (float, 10.0),
     "NOTIF_TEST_USER": (str, "banc-test"),
+    # Flow OIDC complet + messagerie user (profil full, banc uniquement) :
+    # identifiants du user de test du Hub (cookie de session OIDC) et secret
+    # du client OIDC créé par le banc AVANT le boot de l'app.
+    "VALIDATION_OIDC_USERNAME": (str, "admin"),
+    "VALIDATION_OIDC_PASSWORD": (str, "banc-admin-password"),
+    "VALIDATION_OIDC_CLIENT_SECRET": (str, ""),
+    "VALIDATION_TEST_USER_PASSWORD": (str, "banc-test-password"),
 })
 
 # Le socle monte un CRUD démo /api/items (hub_socle.routes.items, table
