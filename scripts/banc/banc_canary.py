@@ -335,6 +335,15 @@ def create_oidc_client_with_secret(token: str, slug: str) -> str:
     Appelé AVANT le boot de l'app : le secret voyage dans l'env du conteneur
     (VALIDATION_OIDC_CLIENT_SECRET) pour le check oidc_full.
     """
+    # Readiness : sur un Hub FRAIS, la création 500 (init OIDC incomplète)
+    # alors que /health répond déjà — on attend que /api/oidc/clients réponde.
+    for _ in range(12):
+        probe_status, _ = _http("GET", f"{HUB_URL}/api/oidc/clients", token=token)
+        if probe_status == 200:
+            break
+        print(f"⏳ OIDC pas prêt ({probe_status}), nouvelle tentative dans 5 s…")
+        time.sleep(5)
+
     status, body = None, None
     for attempt in range(1, 4):
         status, body = _http("POST", f"{HUB_URL}/api/oidc/clients", token=token,
@@ -345,9 +354,10 @@ def create_oidc_client_with_secret(token: str, slug: str) -> str:
                                         "auto_approve": True})
         if status in (201, 200, 400, 409):
             break
-        print(f"⚠️ création client OIDC tentative {attempt}/3: {status} "
+        # 500 transitoire : health du Hub frais répondu avant init OIDC complète
+        print(f"⚠️ création client OIDC tentative {attempt}/5: {status} "
               f"{str(body)[:120]}")
-        time.sleep(3)
+        time.sleep(5)
     if status not in (201, 200, 400, 409):
         print(f"⚠️ création client OIDC: {status} {str(body)[:150]}")
         return ""
