@@ -96,6 +96,11 @@ services:
       - M2M_PEER_SLUG=${M2M_PEER_SLUG:-telephonie}
       - VALIDATION_CHECK_TIMEOUT=${VALIDATION_CHECK_TIMEOUT:-10}
       - NOTIF_TEST_USER=${NOTIF_TEST_USER:-banc-test}
+      # Flow OIDC complet + profils (profil full, banc)
+      - VALIDATION_OIDC_USERNAME=${VALIDATION_OIDC_USERNAME:-admin}
+      - VALIDATION_OIDC_PASSWORD=${VALIDATION_OIDC_PASSWORD:-}
+      - VALIDATION_OIDC_CLIENT_SECRET=${VALIDATION_OIDC_CLIENT_SECRET:-}
+      - VALIDATION_TEST_USER_PASSWORD=${VALIDATION_TEST_USER_PASSWORD:-banc-test-password}
       # Répertoire ssl/ vu de cert_sync.py (volume partagé ./ssl:/app/ssl).
       - SSL_DIR=/app/ssl
       # Métier canary-socle — lu au boot via register_settings_extra

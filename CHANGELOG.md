@@ -7,6 +7,43 @@ et ce projet adhère au [Semantic Versioning](https://semver.org/lang/fr/).
 
 ---
 
+## [0.2.0] - 31 octobre 2026
+
+### ✨ Validation exhaustive des fonctionnalités Hub (8 nouveaux checks, 13→20)
+
+- **`backup_hub`** (full/critical) : sauvegarde stockée sur le Hub —
+  `sync-to-hub` → liste Hub → `sync-from-hub` → intégrité. **A détecté le bug
+  socle 2.29.2** (form vs JSON sur le restore).
+- **`messages_lifecycle`** (full/critical) : envoi M2M (priorité warning) →
+  badge non-lus → liste → read receipt → badge décrémenté (token du
+  destinataire).
+- **`oidc_full`** (full/critical) : login form → cookie `hub_oidc_session` →
+  authorize 302 + code → token exchange (secret client) → userinfo
+  (Bearer OIDC_ACCESS).
+- **`hub_health_view`** (safe/critical) : l'app apparaît `online` dans
+  `GET /api/apps/health` du Hub (sonde HTTP du Hub).
+- **`file_transfert`** (full/warn) : socle hub_transfert opt-in — warn
+  documenté tant que `file-transfert` n'est pas au banc.
+- **`registry_advanced`** (safe/warn) : groupe d'apps + catégorie posés et
+  relus (PATCH registre).
+- **`audit_trail`** (safe/warn) : actions du canari tracées dans l'audit Hub
+  (`approve_app`/`replace_app`).
+- **`user_profiles`** (full/warn) : profil viewer → apply à `banc-test` →
+  rôle visible dans `GET /api/auth/me`.
+- Settings extra : `VALIDATION_OIDC_USERNAME/PASSWORD/CLIENT_SECRET`,
+  `VALIDATION_TEST_USER_PASSWORD` (profil full, banc uniquement).
+- Socle pin : 2.29.0 → **2.29.2** (fix sync-from-hub JSON).
+- Banc : client OIDC créé AVANT le boot (secret injecté dans l'env), re-push
+  des dépendances après approval (FORCE_REPLACE les efface), parité image
+  assertée.
+
+### 🐛 Fixes revue
+
+- outbox : statuts réels du worker (`delivered`/`failed`), fail-fast,
+  budgets par check (`check_timeout`).
+- `hub_request` (JWT user admin) pour les endpoints admin/user — le M2M y
+  est refusé.
+
 ## [0.1.0] - 30 octobre 2026
 
 ### ⚡ Création

@@ -99,6 +99,7 @@ def app_env() -> dict:
         "VALIDATION_ALLOW_FULL": "true",
         "M2M_PEER_SLUG": banc_slug("telephonie"),
         "NOTIF_TEST_USER": "banc-test",
+        "VALIDATION_OIDC_CLIENT_SECRET": _oidc_client_secret,
     }
 
 
@@ -320,20 +321,39 @@ def assign_admin_role(token: str, slug: str, app_id: int, user_id: int = 1) -> N
           f"{status} {str(body)[:120]}")
 
 
-def create_oidc_client(token: str, slug: str) -> None:
-    """Crée le client OIDC de l'app banc — le check sso_flow (full) teste alors
-    un client CONNU (302 réel) au lieu d'un 404 métier « client inconnu »."""
+_oidc_client_secret = ""
+
+
+def set_oidc_secret(secret: str) -> None:
+    global _oidc_client_secret
+    _oidc_client_secret = secret
+
+
+def create_oidc_client_with_secret(token: str, slug: str) -> str:
+    """Crée (ou retrouve) le client OIDC de l'app banc et RETOURNE son secret.
+
+    Appelé AVANT le boot de l'app : le secret voyage dans l'env du conteneur
+    (VALIDATION_OIDC_CLIENT_SECRET) pour le check oidc_full.
+    """
     status, body = _http("POST", f"{HUB_URL}/api/oidc/clients", token=token,
                          json_body={"name": slug, "client_id": slug,
                                     "redirect_uris": [f"{APP_URL}/callback",
+                                                      f"http://{_lan_ip()}:{APP_API_PORT}/callback",
                                                       "http://localhost:14300/callback"],
                                     "auto_approve": True})
-    if status in (201, 200):
-        print(f"✅ client OIDC créé pour {slug}")
-    elif status in (400, 409):
-        print(f"👤 client OIDC {slug} déjà présent")
-    else:
+    if status not in (201, 200, 400, 409):
         print(f"⚠️ création client OIDC: {status} {str(body)[:150]}")
+        return ""
+    client_pk = (body or {}).get("id")
+    # Le secret n'est exposé qu'à la (re)génération — le créer ou le régénérer.
+    if status in (400, 409) or not (body or {}).get("client_secret"):
+        if client_pk:
+            status, body = _http(
+                "POST", f"{HUB_URL}/api/oidc/clients/{client_pk}/regenerate-secret",
+                token=token, json_body={})
+    secret = (body or {}).get("client_secret", "")
+    print(f"{'✅' if secret else '⚠️'} client OIDC {slug} (secret {'capturé' if secret else 'ABSENT'})")
+    return secret
 
 
 def fetch_app_id_by_slug(token: str, slug: str):
@@ -350,6 +370,32 @@ def fetch_app_id_by_slug(token: str, slug: str):
         if a.get("slug") == slug:
             return a.get("id")
     return None
+
+
+def repush_dependencies(container: str, canary_slug: str) -> None:
+    """FORCE_REPLACE_APP efface les dépendances au remplacement de l'app —
+    re-push après l'approbation finale (contrat depends.yaml, trou #1)."""
+    script = f"""
+import asyncio
+async def _m():
+    from hub_socle.hub_client import hub_client
+    from hub_socle.config import get_settings
+    deps = hub_client._load_depends_yaml() or [{{"slug": "telephonie", "note": "banc"}}]
+    tok = await hub_client.get_m2m_token()
+    import httpx
+    async with httpx.AsyncClient(timeout=15) as c:
+        r = await c.post(f"{{get_settings().hub_api_internal_url}}/api/apps/dependencies",
+                         headers={{"Authorization": f"Bearer {{tok}}",
+                                   "X-Slug": "{canary_slug}"}},
+                         json={{"depends_on": deps}})
+        print("DEPS", r.status_code)
+asyncio.run(_m())
+"""
+    result = subprocess.run(["docker", "exec", "-w", "/app", container,
+                             "python", "-c", script],
+                            capture_output=True, text=True, check=False)
+    print(f"{'✅' if 'DEPS 200' in result.stdout else '⚠️'} re-push dépendances: "
+          f"{(result.stdout + result.stderr).strip()[:120]}")
 
 
 def run_validation(admin_token: str, timeout_s: int = 240):
@@ -391,6 +437,11 @@ def run_full_banc(keep: bool = False, skip_hub_boot: bool = False,
         print("✅ login admin")
         ensure_user(admin_token, BANC_TEST_USER, BANC_TEST_PASSWORD)
 
+        # Client OIDC AVANT le boot de l'app : le secret voyage dans son env
+        # (VALIDATION_OIDC_CLIENT_SECRET) pour le check oidc_full.
+        set_oidc_secret(create_oidc_client_with_secret(
+            admin_token, banc_slug("canary-socle")))
+
         boot_app(capture=True)
         if not wait_health(f"{APP_URL}/api/health"):
             print("❌ app banc non healthy (180s)")
@@ -413,7 +464,8 @@ def run_full_banc(keep: bool = False, skip_hub_boot: bool = False,
         # Token REEMIS : le claim `apps` est figé à l'émission, il doit
         # inclure l'app banc pour que require_role('admin') passe.
         admin_token = login_admin()
-        create_oidc_client(admin_token, banc_slug("canary-socle"))
+        repush_dependencies(f"{banc_slug('canary-socle')}-api",
+                            banc_slug("canary-socle"))
 
         peer_slug = None
         if with_telephonie:

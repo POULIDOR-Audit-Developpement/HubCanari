@@ -30,11 +30,6 @@ def build_fake_hub_app(jwks: dict, sse_mode: str = "events") -> FastAPI:
         from fastapi.responses import RedirectResponse
         return RedirectResponse(url="/login?next=canary", status_code=302)
 
-    @app.get("/oidc/authorize")
-    async def oidc_authorize():
-        from fastapi.responses import RedirectResponse
-        return RedirectResponse(url="/login?callback=resume", status_code=302)
-
     @app.get("/api/events/stream")
     async def events_stream():
         if sse_mode == "silent":
@@ -57,6 +52,58 @@ def build_fake_hub_app(jwks: dict, sse_mode: str = "events") -> FastAPI:
             "payload": await request.json(),
         })
         return {"sent": 1, "message_ids": [1], "sender_app": "canary-socle"}
+
+    # --- OIDC complet (contrat Hub : cookie de session, code one-shot, secret) ---
+    from fastapi import Form, Response
+    from fastapi.responses import RedirectResponse
+    app.state.oidc_clients = {"*": {"secret": "test-secret"}}  # tout client connu
+    app.state.oidc_codes = {}
+
+    @app.post("/api/auth/token")
+    async def auth_token(response: Response, grant_type: str = Form("password"),
+                         username: str = Form("admin"),
+                         password: str = Form("banc-admin-password")):
+        response.set_cookie(key="hub_oidc_session", value=f"session::{username}",
+                            httponly=True, samesite="lax", path="/")
+        return {"access_token": "fake-dashboard-jwt", "token_type": "bearer"}
+
+    @app.get("/oidc/authorize")
+    async def oidc_authorize(request: Request, response: Response,
+                             response_type: str = "code",
+                             client_id: str = "", redirect_uri: str = "",
+                             state: str = ""):
+        if response_type != "code":
+            return Response(status_code=400)
+        session = request.cookies.get("hub_oidc_session", "")
+        if not session.startswith("session::"):
+            return Response(status_code=401)
+        code = f"code-{len(app.state.oidc_codes) + 1}"
+        app.state.oidc_codes[code] = {"client_id": client_id,
+                                      "redirect_uri": redirect_uri}
+        sep = "&" if "?" in redirect_uri else "?"
+        return RedirectResponse(url=f"{redirect_uri}{sep}code={code}&state={state}",
+                                status_code=302)
+
+    @app.post("/api/oidc/token")
+    async def oidc_token(grant_type: str = Form(...), code: str = Form(""),
+                         redirect_uri: str = Form(""), client_id: str = Form(""),
+                         client_secret: str = Form("")):
+        if client_secret != app.state.oidc_clients["*"]["secret"]:
+            return Response(status_code=401, content="invalid_client")
+        expected = app.state.oidc_codes.pop(code, None)
+        if not expected or expected["redirect_uri"] != redirect_uri:
+            return Response(status_code=400, content="invalid_grant")
+        return {"access_token": "oidc-access-token", "token_type": "Bearer",
+                "expires_in": 300, "refresh_token": "fake-refresh",
+                "id_token": "fake-id-token", "scope": "openid profile email"}
+
+    @app.get("/api/oidc/userinfo")
+    async def oidc_userinfo(request: Request):
+        auth = request.headers.get("authorization", "")
+        if auth != "Bearer oidc-access-token":
+            return Response(status_code=401, content="invalid_token")
+        return {"sub": "user-fake-sub", "preferred_username": "admin",
+                "email": "admin@banc.test", "email_verified": True}
 
     return app
 

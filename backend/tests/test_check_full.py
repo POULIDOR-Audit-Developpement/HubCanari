@@ -80,11 +80,15 @@ class TestSsoFlow:
         finally:
             get_settings.cache_clear()
 
-    async def test_full_authorize_redirects(self, hub):
+    async def test_full_authorize_guarded_by_session(self, hub):
+        """Le fake hub (fidèle au Hub réel) exige le cookie de session pour
+        authorize → sans session : 401 (garde vivante). Le flow COMPLET avec
+        cookie/code/token est couvert par test_check_oidc_full."""
         from validation.checks.sso_flow import sso_flow_check
         result = await sso_flow_check(make_ctx())
         assert result.status == "pass", result.details
-        assert result.details.get("authorize_redirect") is True
+        assert result.details.get("authorize_status") == 401
+        assert result.details.get("authorize_redirect") is False
 
 
 class TestSseStream:

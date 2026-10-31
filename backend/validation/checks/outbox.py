@@ -63,3 +63,7 @@ async def outbox_check(ctx) -> CheckResult:
                               "error": "message non délivré dans le délai"})
     except Exception as exc:
         return _done("fail", {"error": repr(exc)})
+
+
+# Override budget runner : discovery + poll de remise effective.
+outbox_check.check_timeout = 30.0
