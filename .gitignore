@@ -121,3 +121,6 @@ socle
 
 # Symlink dev vers le socle (INITIALISE v2 — cf. docs/REFERENCE-APP-FINE.md)
 socle
+
+# Banc canary : env de test (secrets plaintext dev)
+.env.banc
