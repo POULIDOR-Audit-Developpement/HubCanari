@@ -20,23 +20,30 @@ async def audit_trail_check(ctx) -> CheckResult:
                            duration_ms=int((time.monotonic() - start) * 1000),
                            details=details)
 
-    slug = get_settings().APP_SLUG
+    settings = get_settings()
+    slug = settings.APP_SLUG
+    name = (settings.APP_NAME or "").lower()
     try:
-        traces = []
-        codes = {}
-        for action in ("approve_app", "replace_app"):
-            status_code, payload = await hub_request(
-                "GET", "/api/audit/logs", ctx.admin_token,
-                params={"action": action, "days": 7, "page_size": 50},
-                timeout=ctx.timeout_s)
-            codes[action] = status_code
-            logs = (payload or {}).get("logs", []) if isinstance(payload, dict) else []
-            traces += [l for l in logs if slug in str(l.get("target", ""))]
-            if traces:
-                return _done("pass", {"action": action, "traces": len(traces),
-                                      "last_target": traces[0].get("target")})
-        return _done("fail", {"error": "aucune trace d'audit pour le canari",
-                              "actions": ["approve_app", "replace_app"],
-                              "status_codes": codes})
+        # Toute action d'audit ciblant l'app (slug OU nom) prouve le trail —
+        # sans filtre d'action : sur prod, l'approbation/registration peuvent
+        # être tracées sous des actions différentes du banc.
+        status_code, payload = await hub_request(
+            "GET", "/api/audit/logs", ctx.admin_token,
+            params={"days": 7, "page_size": 200},
+            timeout=ctx.timeout_s)
+        codes["unfiltered"] = status_code
+        logs = (payload or {}).get("logs", []) if isinstance(payload, dict) else []
+        traces = [l for l in logs
+                  if slug in str(l.get("target", ""))
+                  or (name and name in str(l.get("target", "")).lower())
+                  or slug in str(l.get("details", ""))]
+        actions_seen = sorted({l.get("action") for l in traces})
+        if traces:
+            return _done("pass", {"traces": len(traces),
+                                  "actions_seen": actions_seen[:6],
+                                  "last_target": traces[0].get("target")})
+        return _done("fail", {"error": "aucune trace d'audit ciblant le canari",
+                              "status_codes": codes,
+                              "logs_scanned": len(logs)})
     except Exception as exc:
         return _done("fail", {"error": repr(exc)})

@@ -191,8 +191,7 @@ class TestAuditTrailCheck:
         from validation.checks.audit_trail import audit_trail_check
         slug = get_settings().APP_SLUG
         routes = {("GET", "/api/audit/logs"):
-                  lambda **k: {"logs": [{"action": k["params"]["action"],
-                                         "target": slug}],
+                  lambda **k: {"logs": [{"action": "replace_app", "target": slug}],
                                "total_count": 1}}
         monkeypatch.setattr("validation.checks.audit_trail.hub_request",
                             _router(routes, []))
