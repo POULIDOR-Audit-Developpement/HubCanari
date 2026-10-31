@@ -9,13 +9,15 @@ projets compose `pouly-banc` (Hub) et `canary-banc` (app), ports Hub +18000,
 app banc 19100/14300 — jamais `pouly-test` ni les ports prod.
 """
 import os
+import socket
 import subprocess
 import sys
 import time
 from pathlib import Path
 from urllib.request import urlopen
 
-import report as report_module  # noqa: E402  # même dossier banc/
+import report as report_module  # noqa: E402  # même dossier banc
+from scenarios.m2m_cross import run_cross_checks  # noqa: E402
 
 BANC_SUFFIX = "-banc"
 HUB_PROJECT = "pouly-banc"
@@ -33,6 +35,18 @@ POULIDOR_ROOT = REPO_ROOT.parents[1]
 HUB_BASE_DIR = POULIDOR_ROOT / "HUB_base"
 
 TELEPHONIE_DIR = POULIDOR_ROOT / "APPS" / "telephonie-api"
+
+
+def _lan_ip() -> str:
+    """IP LAN de l'hôte : les apps banc s'annoncent avec, pour que les
+    conteneurs se joignent via les ports publiés (custom_host=localhost
+    serait injoignable container→container)."""
+    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    try:
+        s.connect(("8.8.8.8", 80))
+        return s.getsockname()[0]
+    finally:
+        s.close()
 
 
 def banc_slug(slug: str) -> str:
@@ -69,6 +83,7 @@ def app_env() -> dict:
     """Overrides de l'app canary en banc : slug dédié, full autorisé, pair banc."""
     return {
         "APP_SLUG": banc_slug("canary-socle"),
+        "APP_HOST": _lan_ip(),
         "HUB_HOST": "localhost",
         "HUB_INTERNAL_HOST": "host.docker.internal",
         "HUB_API_PORT": HUB_API_PORT,
@@ -142,6 +157,35 @@ def boot_hub(hub_base: Path = HUB_BASE_DIR, capture: bool = False) -> None:
     _run(_hub_compose_cmd("up", "-d", "--build"), cwd=hub_base, capture=capture)
 
 
+def telephonie_env() -> dict:
+    """Overrides du pair M2M banc : slug dédié, partagé (découverte), ports dédiés."""
+    return {
+        "APP_SLUG": banc_slug("telephonie"),
+        "APP_HOST": _lan_ip(),
+        "HUB_HOST": "localhost",
+        "HUB_INTERNAL_HOST": "host.docker.internal",
+        "HUB_API_PORT": HUB_API_PORT,
+        "API_PORT": "19110",
+        "FRONTEND_PORT": "14310",
+        "FRONTEND_HTTPS_PORT": "14311",
+        "HTTPS_ENABLED": "true",
+        "APP_SUBNET": "10.50.61.0/24",
+        "IS_SHARED": "true",
+    }
+
+
+def write_peer_env(app_dir: Path, overrides: dict) -> Path:
+    return _merge_env(app_dir / ".env.example", overrides, app_dir / ".env.banc")
+
+
+def boot_telephonie(app_dir: Path = TELEPHONIE_DIR, capture: bool = False) -> None:
+    """Boot du pair M2M banc (app fine telephonie, branche de conversion)."""
+    write_peer_env(app_dir, telephonie_env())
+    _run(["docker", "compose", "-p", banc_slug("telephonie"),
+          "--env-file", ".env.banc", "up", "-d", "--build"],
+         cwd=app_dir, capture=capture)
+
+
 def boot_app(app_dir: Path = REPO_ROOT, capture: bool = False) -> None:
     write_app_env(app_dir)
     _run(["docker", "compose", "-p", APP_PROJECT,
@@ -150,13 +194,18 @@ def boot_app(app_dir: Path = REPO_ROOT, capture: bool = False) -> None:
 
 
 def teardown(hub_base: Path = HUB_BASE_DIR, app_dir: Path = REPO_ROOT,
-             keep: bool = False, capture: bool = False) -> None:
+             keep: bool = False, capture: bool = False,
+             with_telephonie: bool = False) -> None:
     if keep:
         print("🔒 --keep : stacks laissées en l'état (pouly-banc / canary-banc)")
         return
     if (app_dir / ".env.banc").exists():
         _run(["docker", "compose", "-p", APP_PROJECT, "--env-file", ".env.banc",
               "down", "-v"], cwd=app_dir, capture=capture)
+    if with_telephonie and (TELEPHONIE_DIR / ".env.banc").exists():
+        _run(["docker", "compose", "-p", banc_slug("telephonie"),
+              "--env-file", ".env.banc", "down", "-v"],
+             cwd=TELEPHONIE_DIR, capture=capture)
     if (hub_base / ".env.banc").exists():
         _run(_hub_compose_cmd("down", "-v"), cwd=hub_base, capture=capture)
 
@@ -287,6 +336,22 @@ def create_oidc_client(token: str, slug: str) -> None:
         print(f"⚠️ création client OIDC: {status} {str(body)[:150]}")
 
 
+def fetch_app_id_by_slug(token: str, slug: str):
+    """Id Application COURANT par slug.
+
+    /api/apps/ (slash final obligatoire : 307 sinon) — le path /api/apps/{id}
+    est ENTIER (pas de route par slug). Le Hub de test tourne avec
+    FORCE_REPLACE_APP=true : chaque re-register remplace l'entrée (nouvelle
+    id) → l'id doit être relu APRÈS le dernier re-register de l'app.
+    """
+    status, apps = _http("GET", f"{HUB_URL}/api/apps/", token=token)
+    items = apps if isinstance(apps, list) else (apps or {}).get("apps", [])
+    for a in items:
+        if a.get("slug") == slug:
+            return a.get("id")
+    return None
+
+
 def run_validation(admin_token: str, timeout_s: int = 240):
     status, body = _http("POST", f"{APP_URL}/api/validation/run?profile=full",
                          token=admin_token, json_body={}, timeout=timeout_s)
@@ -309,7 +374,8 @@ def hub_app_depends(token: str, slug: str) -> str:
             if slug in text else f"{slug} ABSENT du graphe de dépendances")
 
 
-def run_full_banc(keep: bool = False, skip_hub_boot: bool = False) -> int:
+def run_full_banc(keep: bool = False, skip_hub_boot: bool = False,
+                  with_telephonie: bool = False) -> int:
     print("=== Banc canary-socle — Hub de test isolé (pouly-banc / canary-banc) ===")
     extras: list[tuple[str, str]] = []
     try:
@@ -331,27 +397,45 @@ def run_full_banc(keep: bool = False, skip_hub_boot: bool = False) -> int:
             return 1
         print(f"✅ app banc healthy sur {APP_URL}")
 
-        app_id = approve_app(admin_token, banc_slug("canary-socle"))
-        assign_admin_role(admin_token, banc_slug("canary-socle"), app_id)
-        # Token REEMIS : le claim `apps` est figé à l'émission, il doit
-        # inclure l'app banc pour que require_role('admin') passe.
-        admin_token = login_admin()
-        time.sleep(8)  # le reconnect loop de l'app récupère le SA activé
         # cert_sync : le tick de boot a tourné AVANT l'approval (SA inactif) —
         # on redémarre l'api pour que l'émission PKI se fasse avec le SA actif.
         _run(["docker", "compose", "-p", APP_PROJECT, "--env-file", ".env.banc",
               "restart", "api"], cwd=REPO_ROOT, capture=True)
-        if not wait_health(f"{APP_URL}/api/health", timeout_s=180):
+        if not wait_health(f"{APP_URL}/api/health", timeout_s=300):
             print("❌ app banc non healthy après restart")
             return 1
         time.sleep(10)  # tick cert_sync du boot + register stable
+        # FORCE_REPLACE_APP : le re-register post-restart a REMPLACÉ l'entrée
+        # (nouvelle id, repassée pending) → approve + assign sur l'id FRAIS.
+        approve_app(admin_token, banc_slug("canary-socle"))
+        app_id = fetch_app_id_by_slug(admin_token, banc_slug("canary-socle"))
+        assign_admin_role(admin_token, banc_slug("canary-socle"), app_id)
+        # Token REEMIS : le claim `apps` est figé à l'émission, il doit
+        # inclure l'app banc pour que require_role('admin') passe.
+        admin_token = login_admin()
         create_oidc_client(admin_token, banc_slug("canary-socle"))
+
+        peer_slug = None
+        if with_telephonie:
+            boot_telephonie(capture=True)
+            if not wait_health("http://localhost:19110/api/health", timeout_s=300):
+                print("❌ telephonie-banc non healthy (300s)")
+                return 1
+            print("✅ telephonie-banc healthy sur :19110")
+            approve_app(admin_token, banc_slug("telephonie"))
+            peer_slug = banc_slug("telephonie")
+            time.sleep(8)  # reconnect + discovery du pair
 
         print("▶️  POST /api/validation/run?profile=full …")
         status, report = run_validation(admin_token)
         if status != 200:
             print(f"❌ run validation: HTTP {status} {str(report)[:300]}")
             return 1
+        if with_telephonie and peer_slug:
+            report = run_cross_checks(report,
+                                      canary_container=f"{banc_slug('canary-socle')}-api",
+                                      canary_slug=banc_slug("canary-socle"),
+                                      peer_slug=peer_slug)
 
         # Extras banc : parité du paquet DANS l'image (ASSERTÉE, I1 review) + depends côté Hub
         parity = docker_exec_parity(f"{banc_slug('canary-socle')}-api")
@@ -372,13 +456,15 @@ def run_full_banc(keep: bool = False, skip_hub_boot: bool = False) -> int:
         print(f"📄 rapport JSON : {REPORT_DIR / 'report.json'}")
         return report_module.exit_code(report)
     finally:
-        teardown(keep=keep)
+        teardown(keep=keep, with_telephonie=with_telephonie)
 
 
 def main(argv: list) -> int:
     keep = "--keep" in argv
     skip_hub = "--skip-hub-boot" in argv
-    return run_full_banc(keep=keep, skip_hub_boot=skip_hub)
+    with_telephonie = "--with-telephonie" in argv
+    return run_full_banc(keep=keep, skip_hub_boot=skip_hub,
+                         with_telephonie=with_telephonie)
 
 
 

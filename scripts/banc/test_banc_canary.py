@@ -108,3 +108,30 @@ class TestBootTeardown:
         monkeypatch.setattr(bc, "_run", lambda cmd, **k: calls.append(cmd) or (0))
         bc.teardown(tmp_path, tmp_path, keep=True)
         assert calls == []
+
+
+class TestTelephoniePeer:
+    """--with-telephonie : le pair banc est un pair DÉDIÉ (jamais la prod)."""
+
+    def test_telephonie_banc_slug(self):
+        from banc_canary import banc_slug
+        assert banc_slug("telephonie") == "telephonie-banc"
+
+    def test_telephonie_env_keys(self):
+        from banc_canary import telephonie_env
+        env = telephonie_env()
+        assert env["APP_SLUG"] == "telephonie-banc"
+        assert env["IS_SHARED"] == "true"
+        assert env["HUB_API_PORT"] == "18000"
+        assert env["API_PORT"] == "19110"
+        assert env["APP_SUBNET"] == "10.50.61.0/24"
+
+    def test_boot_telephonie_uses_dedicated_project(self, tmp_path, monkeypatch):
+        import banc_canary as bc
+        calls = []
+        monkeypatch.setattr(bc, "_run", lambda cmd, **k: calls.append(cmd) or (0))
+        (tmp_path / ".env.example").write_text("API_PORT=9065\n")
+        bc.boot_telephonie(app_dir=tmp_path)
+        joined = [" ".join(c) for c in calls]
+        assert any("telephonie-banc" in j for j in joined)
+        assert not any("telephonie-api" in j for j in joined)
