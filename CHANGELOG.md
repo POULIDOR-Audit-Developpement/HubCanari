@@ -1,3 +1,18 @@
+## [0.2.1] - 11 novembre 2026
+
+### 🔒 Access logs sans query string (I1 — JWT SSO)
+
+- `log_format noquery` sur les serveurs nginx : aucun query string loggé
+  (`$request_method $uri $server_protocol`) — les tokens SSO
+  (`?token=…&refresh_token=…`, renvoyés par le Hub sur le chemin d'origine
+  du login) ne finissent plus dans les logs persistants du conteneur.
+- `.env.example` : `HTTPS_ENABLED=true` + `IS_SHARED=true` (défauts parc,
+  n'affecte pas les `.env` déployés).
+- Trade-off : les routes SPA apparaissent comme `/index.html` (URI interne
+  après fallback try_files). Logs backend inchangés (masquage `token=`
+  actif côté socle). Motif : ticket I1 — review migration ia-admin 0.26.0,
+  fix de référence ia-admin 0.26.2.
+
 # Changelog - Canary Socle
 
 Historique des modifications de l'application.
