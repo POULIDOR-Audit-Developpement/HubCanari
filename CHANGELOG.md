@@ -1,3 +1,13 @@
+## [0.2.2] - 11 novembre 2026
+
+### ⚡ Declaratif : depends.yaml cible `telephonie` → `telephonie-api`
+
+- Le check M2M runtime résolvait déjà correctement (`telephonie-api` via la
+  découverte), mais la déclaration `depends.yaml` poussait un slug inexistant
+  au registre — le dashboard Hub l'affichait « hors registre ». Alignement
+  slugs du 11/11/2026 ; au register suivant, la ligne `app_dependencies`
+  canary-socle → telephonie-api remplace l'ancienne.
+
 ## [0.2.1] - 11 novembre 2026
 
 ### 🔒 Access logs sans query string (I1 — JWT SSO)
