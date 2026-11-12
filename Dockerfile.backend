@@ -3,4 +3,10 @@
 ARG SOCLE_VERSION
 FROM poulidor/socle-api:${SOCLE_VERSION}
 COPY backend/ /app/
+
+# Scripts host du template (sync_socle_version, update_design_system, env…) —
+# requis EN CONTENEUR par les tests backend qui les importent
+# (tests/test_sync_socle_version.py, tests/test_update_design_system.py :
+# chemin conteneur /app/scripts). ADDITION inversion 12/11/2026 — vague app fines.
+COPY scripts/ /app/scripts/
 COPY VERSION /app/VERSION

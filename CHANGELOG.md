@@ -1,3 +1,17 @@
+## [0.2.3] - 12 novembre 2026
+
+### 🐛 Sync template 2.35.10 — détection socle via compose + hint `make update-env`
+
+- **`scripts/sync_socle_version.py`** : version template 2.35.8+ — détection de la
+  liaison socle par le compose (`compose_requires_socle()`) et non plus la seule
+  clé `APP_SOCLE_VERSION` du `.env` : clé ajoutée automatiquement à l'alignement
+  pour une app héritée pré-socle (incident station 2026-11-11).
+- **`docker-compose.yml`** : hint `${APP_SOCLE_VERSION:?}` → `make update-env`
+  (fusion, crée les clés manquantes) au lieu de `make sync-env` (trompeur).
+- **`backend/tests/test_sync_socle_version.py`** : ajouté/aligné (5 tests verts) ;
+  `Dockerfile.backend` : `COPY scripts/ /app/scripts/` (parité test/image) ;
+  `.env.example` : commentaire socle enrichi, pin conservé.
+
 ## [0.2.2] - 11 novembre 2026
 
 ### ⚡ Declaratif : depends.yaml cible `telephonie` → `telephonie-api`
