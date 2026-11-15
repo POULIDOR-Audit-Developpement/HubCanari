@@ -1,3 +1,15 @@
+## [0.2.4] - 15 novembre 2026
+
+### 🐛 Migration socle 2.35.1 → 2.36.1
+
+- `APP_SOCLE_VERSION` 2.35.1 → **2.36.1** (image `poulidor/socle-api:2.36.1`) :
+  - **register M2M authentifié** (introduit en 2.35.2) — fin du register
+    legacy anonyme refusé par le Hub en mode enforced ;
+  - **claims JWT `tags` / `tags_primary`** exposés par le socle
+    (`TokenPayload` + `get_current_user_tags`) — prérequis des
+    préférences utilisateur du portail (secteurs gérés + principal).
+
+---
 ## [0.2.3] - 12 novembre 2026
 
 ### 🐛 Sync template 2.35.10 — détection socle via compose + hint `make update-env`
