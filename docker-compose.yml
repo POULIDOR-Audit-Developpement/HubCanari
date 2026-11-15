@@ -108,6 +108,10 @@ services:
       - ITEMS_MAX_NAME_LENGTH=${ITEMS_MAX_NAME_LENGTH:-120}
     volumes:
       - uploads_data:/app/uploads
+      # Credentials M2M + cache JWKS — persistants (fix gap trans-paie 0.5.9) :
+      # sans volume, les credentials vivent dans la couche container et sont
+      # perdus à chaque recréation → register anonyme (legacy) à chaque boot.
+      - storage_data:/app/storage
       # Partagé avec le frontend (./ssl:/etc/nginx/ssl) — cert_sync.py.
       - ./ssl:/app/ssl
     ports:
@@ -213,6 +217,8 @@ volumes:
     name: ${APP_SLUG:-canary-socle}-postgres-data
   uploads_data:
     name: ${APP_SLUG:-canary-socle}-uploads-data
+  storage_data:
+    name: ${APP_SLUG:-canary-socle}-storage-data
 
 # === RÉSEAUX ===
 networks:
