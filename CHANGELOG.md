@@ -1,3 +1,16 @@
+## [0.3.0] - 29 novembre 2026
+
+### ✨ Montée socle 2.41.0
+
+- **Socle 2.36.1 → 2.41.0** : `APP_SOCLE_VERSION` aligné (`.env.example`), image
+  `poulidor/socle-api:2.41.0`, rebuild backend + frontend.
+- Apports socle : backoff d'enregistrement Hub + log 401 unique (2.41.0) ; builds apt
+  silencieux DEBIAN_FRONTEND (2.40.3) ; registry multi-instances parité Rust/Python,
+  register idempotent (2.40.0) ; `styles.css` livré avec le socle (2.39.0) ; header app
+  paramétrable `appName` (2.38.0) ; fix cert_sync — diagnostic ssl non inscriptible (2.37.2).
+
+---
+
 ## [0.2.4] - 15 novembre 2026
 
 ### 🐛 Migration socle 2.35.1 → 2.36.1
