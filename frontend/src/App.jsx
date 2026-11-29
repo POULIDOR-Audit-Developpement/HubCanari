@@ -1,7 +1,8 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useAuth, useConfig, useApiQuery, useApiMutation } from '@poulidor/hub-socle'
 import { LoginPrompt } from '@poulidor/hub-socle'
-import { MessageBanner } from '@poulidor/hub-socle'
+import { MessageBanner, MessageArchive } from '@poulidor/hub-socle'
+import Header from '@poulidor/hub-socle/components/Header.jsx'
 import ValidationPage from './pages/ValidationPage.jsx'
 
 function App() {
@@ -9,6 +10,14 @@ function App() {
   const { isAuthenticated } = useAuth()
   const [name, setName] = useState('')
   const [tab, setTab] = useState('items')
+  const [theme, setTheme] = useState(() => localStorage.getItem('theme') || 'light')
+
+  useEffect(() => {
+    document.documentElement.setAttribute('data-theme', theme)
+    localStorage.setItem('theme', theme)
+  }, [theme])
+
+  const toggleTheme = () => setTheme(prev => prev === 'dark' ? 'light' : 'dark')
 
   // Lecture authentifiée : Bearer injecté automatiquement, no-op si non connecté
   // (auth: true → requête désactivée sans token), refresh auto sur 401.
@@ -33,7 +42,7 @@ function App() {
 
   if (!config.loaded) {
     return (
-      <div style={{ display: 'flex', justifyContent: 'center', padding: 48 }}>
+      <div className="loading">
         <p>Chargement de la configuration...</p>
       </div>
     )
@@ -45,60 +54,67 @@ function App() {
   }
 
   return (
-    <div style={{ maxWidth: 720, margin: '0 auto', padding: 24 }}>
-      <MessageBanner />
-      {!isAuthenticated ? (
-        <LoginPrompt />
-      ) : (
-        <>
-          <h1>Canary Socle</h1>
-          <nav style={{ display: 'flex', gap: 8, marginBottom: 16 }} aria-label="Navigation">
-            <button
-              onClick={() => setTab('items')}
-              aria-pressed={tab === 'items'}
-              style={tab === 'items'
-                ? { fontWeight: 700, borderBottom: '2px solid var(--hub-color-primary)' }
-                : {}}
-            >
-              Items
-            </button>
-            <button
-              onClick={() => setTab('validation')}
-              aria-pressed={tab === 'validation'}
-              style={tab === 'validation'
-                ? { fontWeight: 700, borderBottom: '2px solid var(--hub-color-primary)' }
-                : {}}
-            >
-              Validation socle
-            </button>
-          </nav>
-          {tab === 'validation' ? (
-            <ValidationPage />
+    <div className="hub-shell">
+      <Header theme={theme} toggleTheme={toggleTheme} />
+      <main className="hub-container">
+        <div style={{ maxWidth: 720, margin: '0 auto', padding: 24 }}>
+          {!isAuthenticated ? (
+            <LoginPrompt />
           ) : (
             <>
-          <form onSubmit={submitAdd} style={{ display: 'flex', gap: 8, margin: '16px 0' }}>
-            <input
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              placeholder="Nouvel item"
-              style={{ flex: 1, padding: 8 }}
-            />
-            <button type="submit" disabled={addItem.isPending}>Ajouter</button>
-          </form>
-          {error && <p role="alert">{error}</p>}
-          {itemsQuery.isLoading && <p>Chargement...</p>}
-          <ul style={{ listStyle: 'none', padding: 0 }}>
-            {items.map((i) => (
-              <li key={i.id} style={{ display: 'flex', justifyContent: 'space-between', padding: 8, borderBottom: '1px solid #e2e8f0' }}>
-                <span>{i.name}</span>
-                <button onClick={() => removeItem.mutate({ id: i.id })}>Supprimer</button>
-              </li>
-            ))}
-          </ul>
+              <h1>Canary Socle</h1>
+              <nav style={{ display: 'flex', gap: 8, marginBottom: 16 }} aria-label="Navigation">
+                <button
+                  onClick={() => setTab('items')}
+                  aria-pressed={tab === 'items'}
+                  style={tab === 'items'
+                    ? { fontWeight: 700, borderBottom: '2px solid var(--hub-color-primary)' }
+                    : {}}
+                >
+                  Items
+                </button>
+                <button
+                  onClick={() => setTab('validation')}
+                  aria-pressed={tab === 'validation'}
+                  style={tab === 'validation'
+                    ? { fontWeight: 700, borderBottom: '2px solid var(--hub-color-primary)' }
+                    : {}}
+                >
+                  Validation socle
+                </button>
+              </nav>
+              {tab === 'validation' ? (
+                <ValidationPage />
+              ) : (
+                <>
+                  <form onSubmit={submitAdd} style={{ display: 'flex', gap: 8, margin: '16px 0' }}>
+                    <input
+                      value={name}
+                      onChange={(e) => setName(e.target.value)}
+                      placeholder="Nouvel item"
+                      style={{ flex: 1, padding: 8 }}
+                    />
+                    <button type="submit" disabled={addItem.isPending}>Ajouter</button>
+                  </form>
+                  {error && <p role="alert">{error}</p>}
+                  {itemsQuery.isLoading && <p>Chargement...</p>}
+                  <ul style={{ listStyle: 'none', padding: 0 }}>
+                    {items.map((i) => (
+                      <li key={i.id} style={{ display: 'flex', justifyContent: 'space-between', padding: 8, borderBottom: '1px solid #e2e8f0' }}>
+                        <span>{i.name}</span>
+                        <button onClick={() => removeItem.mutate({ id: i.id })}>Supprimer</button>
+                      </li>
+                    ))}
+                  </ul>
+                </>
+              )}
             </>
           )}
-        </>
-      )}
+        </div>
+      </main>
+      {/* Messagerie Hub (SSE) — flottants, null si non authentifié */}
+      <MessageBanner />
+      <MessageArchive />
     </div>
   )
 }
