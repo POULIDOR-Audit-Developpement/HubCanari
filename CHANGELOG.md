@@ -1,3 +1,18 @@
+## [0.4.0] - 29 novembre 2026
+
+### ✨ Shell frontend complet — Header version/dark mode/déconnexion
+
+- `App.jsx` : Header socle (`components/Header.jsx`) en premier enfant de
+  `.hub-shell` — badge version, statut Hub, dark mode persisté
+  (`data-theme` + localStorage), Connexion/Déconnexion ; MessageArchive
+  en flottant aux côtés de MessageBanner (SSE). Contenu existant (onglets
+  Items/Validation, CRUD items) inchangé, enveloppé dans `hub-container`.
+- `main.jsx` : import du contrat CSS des composants socle
+  (`@poulidor/hub-socle/styles.css`, §5.7) avant le CSS applicatif.
+- `styles/index.css` : barre du header global app-side (hors périmètre
+  HUBCSS) + `.loading` — tokens `--hub-*` uniquement.
+- Parité avec HUBapp_TEMPLATE_base (routes/root.jsx) et le gabarit
+  INITIALISE.py 2.42.0. Vérifié : vite build OK, 66 tests backend passés.
 ## [0.3.0] - 29 novembre 2026
 
 ### ✨ Montée socle 2.41.0
