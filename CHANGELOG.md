@@ -1,3 +1,11 @@
+## [0.5.0] - 4 décembre 2026
+
+### Changed
+
+- Montée socle 2.42.1 → 2.45.1 (rebuild sur poulidor/socle-api:2.45.1) : SSE ciblé par
+  user_id + déconnexion forcée effective (socle 2.43.1), suppression du refresh token
+  global + mémoïsation AuthContext (2.43.0), fix M2M deadlock post-approbation (2.44.0).
+
 ## [0.4.0] - 29 novembre 2026
 
 ### ✨ Shell frontend complet — Header version/dark mode/déconnexion
