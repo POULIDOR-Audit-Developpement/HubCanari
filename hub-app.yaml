@@ -1,0 +1,11 @@
+# Certificat Hub — déclare canary-socle comme application Hub (catalogue).
+apiVersion: hub.poulidor/v1
+kind: HubApp
+metadata:
+  name: canary-socle
+  slug: canary-socle
+  description: App canary du parc pour les recettes du moteur de mise a jour
+  repository: https://github.com/POULIDOR-Audit-Developpement/HubCanari.git
+spec:
+  type: business
+  healthCheck: /api/health
