@@ -1,3 +1,10 @@
+## [0.6.2] - 9 décembre 2026
+
+### Changed
+
+- Cible de recette livraison 4 : mise à jour via le centre, puis retour manuel
+  avec vérification de la base (table de contrôle).
+
 ## [0.5.0] - 4 décembre 2026
 
 ### Changed
