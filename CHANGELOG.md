@@ -1,3 +1,10 @@
+## [0.6.3] - 10 décembre 2026
+
+### Changed
+
+- Cible de recette livraison 5 : mise à jour via le centre (timings par
+  étape) puis retour arrière par la CLI `hubctl rollback` (ruling L5).
+
 ## [0.6.2] - 9 décembre 2026
 
 ### Changed
