@@ -1,3 +1,16 @@
+## [0.6.5] - 27 décembre 2026
+
+### ⚡ Migration socle 2.54.4 — sonde stockage dans la canari
+
+- Pin socle migré à **2.54.4** (`.env.example` : 2.45.1 → 2.54.4 ; le `.env`
+  vivant est réaligné par `sync-env` au socle local, désormais identique).
+  La canari fait tourner le socle courant : la **sonde stockage** (2.54.0+)
+  est incluse — `/api/health` expose la section `storage` et répond 503
+  `degraded` sur stockage dégradé (contrat §5 de la note de conception
+  résilience UID/données).
+- Rôle : cible du **contrat croisé Python↔Rust** (`make test-contract`,
+  port 46900) — §4.3 du handover. Aucun changement applicatif propre.
+
 ## [0.6.4] - 18 décembre 2026
 
 ### 🔗 sync hub-mcp 0.17.0 durci
