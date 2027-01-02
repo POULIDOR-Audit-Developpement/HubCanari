@@ -13,7 +13,7 @@ For SPA cache headers, stale frontend bundles, or production cache-busting rules
 ## What This Repository Uses
 
 - Orchestration: [docker-compose.yml](../../../docker-compose.yml), [Makefile](../../../Makefile).
-- HTTPS frontends: [nginx.conf](../../../nginx.conf), [nginx-ssl.conf](../../../nginx-ssl.conf), [scripts/generate-ssl.sh](../../../scripts/generate-ssl.sh), [ssl/openssl.cnf](../../../ssl/openssl.cnf).
+- HTTPS frontends: [nginx.conf](../../../nginx.conf), [nginx-ssl.conf](../../../nginx-ssl.conf), [scripts/generate-ssl.sh](../../../scripts/generate-ssl.sh) (génère aussi `ssl/openssl.cnf`, non versionné).
 - Frontend bootstrap: [frontend/docker-entrypoint.sh](../../../frontend/docker-entrypoint.sh), [frontend/src/config.js](../../../frontend/src/config.js).
 - Host and IP detection logic: [backend/config.py](../../../backend/config.py).
 - Health and registration state: `GET /api/health` and `GET /api/health/detailed` in [backend/main.py](../../../backend/main.py).
@@ -43,6 +43,20 @@ For SPA cache headers, stale frontend bundles, or production cache-busting rules
    - `curl http://<host>:<API_PORT>/api/health` returns `hub_connected: true` once registered.
    - `curl http://<host>:<API_PORT>/api/health/detailed` shows JWKS cache state, M2M token availability, and discovered services.
 
+## Hub IP Change (Automatic Recovery)
+
+When the Hub host IP changes (laptop moved, DHCP renewal), an automatic recovery flow takes over — in normal mode you do nothing:
+
+- **Watcher (Hub host)**: a systemd timer (`hub-ip-watch`, 60 s) detects the IP change and drives the recovery plan; the plan and its progress are visible in the Hub admin UI, **Network tab** ("Récupération IP"), with an "Apply" button (full-auto is opt-in and excludes OIDC issuer + Hub certs).
+- **Apps (local)**: rewritten `.env` (`HUB_HOST`) + recreate are pushed by the Hub; `cert_sync` re-issues the app certificate at next boot since the SAN changed.
+- **Apps (remote)**: the socle backend self-heals — after `REDISCOVERY_AFTER = 3` consecutive network failures (`httpx.RequestError` only, never on 401/403, no logout), it probes `HUB_FALLBACK_NAMES` (rate-limited to once per 5 min) via the public `GET /api/config/hub-host` and adopts, in memory, the name that answered. Set `HUB_FALLBACK_NAMES` in `.env` (DNS/DDNS names, comma-separated, e.g. `hub.example.ddns.net`) and keep `HUB_INSTANCE_ID` consistent with the Hub so the app never re-syncs to a different Hub.
+
+Still manual after a Hub IP change:
+
+- External OIDC clients (Grafana, Nextcloud, service-exemple, ...) whose config embeds the old Hub URL.
+- The Hub `vpn_endpoint` setting, if it contains the old IP.
+- Re-downloading WireGuard peer configs (flagged "config to re-download" in the VPN tab).
+
 ## Common Diagnostics
 
 - Auto-registration refused: the Hub IP whitelist rejected this server. Update `APP_WHITELIST_NETWORKS` on the Hub or set `APP_HOST` to a whitelisted IP.
@@ -51,7 +65,7 @@ For SPA cache headers, stale frontend bundles, or production cache-busting rules
 - SSE disconnects fast: check `proxy_buffering off`, `proxy_cache off`, and a long `proxy_read_timeout` in the `/hub/` block.
 - JWT validation fails after Hub restart: JWKS cache may be stale; the lifespan loop in [backend/main.py](../../../backend/main.py) re-initializes Hub auth, but a manual `make restart-api` forces it.
 - Frontend env changes not visible after restart: the build is static, run `cd frontend && npm run build` (or rebuild the frontend container) when Vite-visible config changes.
-- `docker compose build` fails with `additional privileges requested: pass "--allow=network.host"` (buildx ≥ 0.37.2, advisory GHSA-gwr2-q96m-6682): the app compose pins `build.network: host` (DNS workaround on some hosts) and compose does not forward `--allow` to bake (compose fix PR #14325 not yet released as of 2026-10). If the host DNS bridge works, set `APP_BUILD_NETWORK=default` in `.env` — apps adopting the pattern interpolate `network: ${APP_BUILD_NETWORK:-host}` (reference: attributionbal ≥ 1.24.1). Otherwise pin buildx 0.37.1 until the fixed compose release ships (both workarounds measured against compose 5.6.0 / buildx 0.38.0).
+- `docker compose build` fails with `additional privileges requested: pass "--allow=network.host"` (buildx ≥ 0.37.2, advisory GHSA-gwr2-q96m-6682): the app compose pins `build.network: host` (DNS workaround on some hosts) and compose does not forward `--allow` to bake (compose fix PR #14325 not yet released as of 2026-10). If the host DNS bridge works, set `APP_BUILD_NETWORK=default` in `.env` — apps adopting the pattern interpolate `network: ${APP_BUILD_NETWORK:-host}` (reference: exemple-app ≥ 1.24.1). Otherwise pin buildx 0.37.1 until the fixed compose release ships (both workarounds measured against compose 5.6.0 / buildx 0.38.0).
 
 ## Guardrails
 

@@ -8,7 +8,7 @@ argument-hint: 'What notification operation is needed (send a message to users, 
 
 Système de notifications app→utilisateur via le Hub. Une app envoie des messages via son Service Account, le Hub les stocke et les pousse en temps réel (SSE) vers les utilisateurs connectés. Le frontend React affiche les notifications via `MessageBanner` et `MessageArchive`.
 
-Documentation complète : `docs/HUB_MESSAGES.md`, `../../HUB_base/HUBNotifCenter.md`.
+Documentation complète : `docs/HUB_MESSAGES.md`.
 
 ## Checklist
 
@@ -62,12 +62,12 @@ async def send_user_message(
 
 ### Action URL relatives
 
-Une URL relative (ex: `/factures/1234`) est **automatiquement préfixée** par le `frontend_url` de l'app expéditrice (ex: `http://192.168.1.126:4250/factures/1234`). Une URL absolue est conservée telle quelle. Le résultat est tronqué à 500 caractères.
+Une URL relative (ex: `/factures/1234`) est **automatiquement préfixée** par le `frontend_url` de l'app expéditrice (ex: `http://192.0.2.11:4250/factures/1234`). Une URL absolue est conservée telle quelle. Le résultat est tronqué à 500 caractères.
 
-### Exemple réel — HubFileTransfert
+### Exemple réel — APP_EXEMPLE_I
 
 ```python
-# Exemple réel — APPS/HubFileTransfert/backend/routes/transfers.py
+# Exemple réel — APPS/APP_EXEMPLE_I/backend/routes/transfers.py
 await hub_client.send_user_message(
     target_usernames=[transfer.owner],
     title="Document récupéré",
@@ -144,7 +144,7 @@ Voir `frontend/src/context/AuthContext.jsx` et la section « Côté frontend : l
 
 ### Refresh proactif
 
-Le JWT a une durée de vie de **8 heures** (`ACCESS_TOKEN_EXPIRE_MINUTES=480`, défaut déploiement LAN ; historiquement 15 min puis 30 min). Le frontend doit rafraîchir le token **2 minutes avant expiration** pour ne jamais perdre la connexion SSE. Cette logique est déjà dans le template (`AuthContext.jsx`).
+Le JWT a une durée de vie de **15 minutes** (`ACCESS_TOKEN_EXPIRE_MINUTES=15` ; historiquement 30 min puis 480/8 h). Le frontend doit rafraîchir le token **2 minutes avant expiration** pour ne jamais perdre la connexion SSE. Cette logique est déjà dans le template (`AuthContext.jsx`).
 
 ## Phase C — Frontend : afficher l'UI de notifications
 
@@ -225,14 +225,13 @@ Après la requête, faire `make logs-api` pour vérifier l'absence d'erreurs dan
 | Réf | Chemin |
 |-----|--------|
 | Doc messages app | `docs/HUB_MESSAGES.md` |
-| Spec Hub NotifCenter | `../../HUB_base/HUBNotifCenter.md` |
 | Route M2M send Hub | `../../HUB_base/hub/app/routes/messages.py` |
 | SSE Hub | `../../HUB_base/hub/app/routes/events.py` |
 | MessageBanner | `frontend/src/components/MessageBanner.jsx` |
 | MessageArchive | `frontend/src/components/MessageArchive.jsx` |
 | AuthContext (SSE) | `frontend/src/context/AuthContext.jsx` |
 | Smoke test route | `backend/routes/tests.py` (`send_test_message_endpoint`) |
-| Exemple notifs | `../../APPS/HubFileTransfert/backend/routes/transfers.py` |
+| Exemple notifs | `../../APPS/APP_EXEMPLE_I/backend/routes/transfers.py` |
 
 ## Annexe — Rétrofit d'une app pré-template
 

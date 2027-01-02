@@ -29,9 +29,9 @@ Full recipe and rules: [frontend/README.md](../../../frontend/README.md).
 
 ## What This Repository Uses
 
-- Read hook: [frontend/src/hooks/useApiQuery.js](../../../frontend/src/hooks/useApiQuery.js).
-- Mutation hook: [frontend/src/hooks/useApiMutation.js](../../../frontend/src/hooks/useApiMutation.js).
-- API base URL via [frontend/src/context/ConfigContext.jsx](../../../frontend/src/context/ConfigContext.jsx); auth token via [frontend/src/context/AuthContext.jsx](../../../frontend/src/context/AuthContext.jsx).
+- Read hook: `useApiQuery` from `@poulidor/hub-socle/hooks/useApiQuery.js` (these hooks live in the socle package, not in `frontend/src/`).
+- Mutation hook: `useApiMutation` from `@poulidor/hub-socle/hooks/useApiMutation.js`.
+- API base URL via `ConfigContext` (`@poulidor/hub-socle/context/ConfigContext.jsx`); auth token via `AuthContext` (`@poulidor/hub-socle/context/AuthContext.jsx`).
 - Reference component for paginated lists with filters: [frontend/src/components/ExampleList.jsx](../../../frontend/src/components/ExampleList.jsx) (canonical HUBCSS list composition).
 
 ## Procedure
@@ -55,12 +55,15 @@ Full recipe and rules: [frontend/README.md](../../../frontend/README.md).
    - For multiple caches in one mutation, use `optimisticUpdates: [{ queryKey, updater }, ...]`.
    - Use `mutation.isPending`, `isError`, `error`, `isSuccess`, and per-call `onSuccess` / `onError` callbacks for UX feedback.
 
-4. Wire the UI.
+4. Wire live events.
+   - Data that changes server-side outside your own mutation (another user's edit, background job, import) must arrive via `useLiveEvents`: one `emit_event` backend + one mapping line + one test. Full procedure: [realtime-live-events](../realtime-live-events/SKILL.md).
+
+5. Wire the UI.
    - Render loading and error states from the query result.
    - Disable submit buttons while `mutation.isPending` is true.
    - For dependent or conditional rendering, gate on `data` being present rather than negating `isLoading` only.
 
-5. Validate.
+6. Validate.
    - Confirm the data refresh happens automatically after a mutation (no manual refetch).
    - Open React Query DevTools and verify each unique combination of filters produces its own queryKey.
    - Run `cd frontend && npm run build` for non-trivial changes.
@@ -73,6 +76,7 @@ Full recipe and rules: [frontend/README.md](../../../frontend/README.md).
 - Mutating `old` inside an `updater` (e.g. `old.items.push(...)`); always return a new array/object.
 - Variables (filters, page, id) outside the queryKey; the cache will return stale data.
 - Bypassing `ConfigContext` or `AuthContext` to hardcode URLs or tokens.
+- Polling `refetchInterval` as a reflex to keep a screen fresh; server-side changes arrive via `useLiveEvents` ([realtime-live-events](../realtime-live-events/SKILL.md)) — reserve polling for connection/status indicators.
 
 ## Guardrails
 
