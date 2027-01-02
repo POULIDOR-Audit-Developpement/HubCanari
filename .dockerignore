@@ -54,3 +54,14 @@ docs/
 
 # ==== SSL certs (mounted as volume) ====
 ssl/
+
+# ==== Symlink dev vers HUBsocle (dep backend host + @poulidor/hub-socle
+# file:../socle) — ne doit JAMAIS entrer dans le contexte de build ====
+socle
+
+# ==== Résidus d'exécution locaux du socle (credentials M2M, cache JWKS, locks)
+# écrits dans backend/storage/ quand l'app a tourné sur le poste : jamais dans
+# l'image — COPY backend/ /app/ en faisait un /app/storage root:root, un volume
+# neuf initialisé depuis l'image démarrait en stockage dégradé (/api/health 503).
+backend/storage
+backend/uploads

@@ -1,0 +1,28 @@
+# docker-compose.override.yml — spécificités canari de cette app (portées ici,
+# la copie docker-compose.yml reste pure : toute entrée absente du gabarit
+# vit dans CE fichier, chargé par le Makefile quand il existe).
+#
+# Le service api du gabarit ignore les réglages du module validation/ : ce
+# bloc environment les passe au conteneur en passthrough (défauts = valeurs
+# historiques du compose canari ; le banc les surcharge via le .env).
+services:
+  api:
+    environment:
+      # Garde anti-mauvais-Hub (socle : rediscovery) — portée du .env.
+      - HUB_INSTANCE_ID=${HUB_INSTANCE_ID:-}
+      # Version socle attendue — parité image↔env↔health (check socle_parity).
+      - APP_SOCLE_VERSION=${APP_SOCLE_VERSION}
+      # Validation socle (canary) — cf. .env.example ; le pair M2M vit dans
+      # le .env (défaut volontairement absent ici : valeur d'une autre app).
+      - VALIDATION_ALLOW_FULL=${VALIDATION_ALLOW_FULL:-false}
+      - M2M_PEER_SLUG=${M2M_PEER_SLUG:-}
+      - VALIDATION_CHECK_TIMEOUT=${VALIDATION_CHECK_TIMEOUT:-10}
+      - NOTIF_TEST_USER=${NOTIF_TEST_USER:-banc-test}
+      # Flow OIDC complet + profils (profil full, banc uniquement)
+      - VALIDATION_OIDC_USERNAME=${VALIDATION_OIDC_USERNAME:-admin}
+      - VALIDATION_OIDC_PASSWORD=${VALIDATION_OIDC_PASSWORD:-}
+      - VALIDATION_OIDC_CLIENT_SECRET=${VALIDATION_OIDC_CLIENT_SECRET:-}
+      - VALIDATION_TEST_USER_PASSWORD=${VALIDATION_TEST_USER_PASSWORD:-banc-test-password}
+      # Métier canari — garde de longueur du CRUD de référence, lu au boot via
+      # register_settings_extra (backend/main.py).
+      - ITEMS_MAX_NAME_LENGTH=${ITEMS_MAX_NAME_LENGTH:-120}

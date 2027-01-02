@@ -9,6 +9,8 @@ Le point cle est le suivant :
 
 Autrement dit, le systeme de messages du template n'est pas un simple bloc M2M. C'est un assemblage backend + frontend + proxy nginx `/hub/`.
 
+Le flux SSE du Hub documente ici (`/api/events/stream` du Hub, consomme via `hubApiUrl` ou le proxy `/hub/`) n'est pas le flux SSE interne de l'application (`GET <apiUrl>/api/events/stream`, donnees metier, hook `useLiveEvents`). Pour le temps reel metier (donnees de l'app qui changent cote serveur), suivre le skill `realtime-live-events` du template — ne jamais brancher un evenement metier sur le flux Hub, ni un message utilisateur sur le flux interne.
+
 ## Resume executif
 
 Si votre ancienne application a deja :

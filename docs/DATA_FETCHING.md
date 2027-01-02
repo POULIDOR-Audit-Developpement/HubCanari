@@ -244,6 +244,24 @@ Les queryKeys doivent suivre une convention hiérarchique :
 > **Important** : quand vous invalidez, utilisez un préfixe partiel pour invalider toutes les variantes.
 > `invalidateQueries({ queryKey: ['items'] })` invalide `['items']`, `['items', 1]`, `['items', 2, 20, 'general']`, etc.
 
+## Temps réel (SSE interne) vs polling
+
+Le socle fournit un flux SSE **interne** (`GET /api/events/stream`, endpoint Python/Rust du socle) et le hook `useLiveEvents` : le backend émet un événement là où la donnée change (`emit_event`), le front le traduit en invalidation TanStack Query. Procédure complète, exemples et tests : skill [.opencode/skills/realtime-live-events/SKILL.md](../.opencode/skills/realtime-live-events/SKILL.md).
+
+Table de décision :
+
+| Situation | À utiliser | Pourquoi |
+|-----------|------------|----------|
+| Donnée modifiable côté serveur, affichée par plusieurs utilisateurs (mutation d'un autre user, autre onglet) | `useLiveEvents` + `emit_event` | Le refetch part du serveur au moment du changement, pas à intervalle fixe |
+| Changement produit par un job de fond / un import | `useLiveEvents` + `emit_event` | La mutation qui a lancé le job ne connaît pas sa fin |
+| Indicateur de connexion / statut (health, heartbeat) | `refetchInterval` | Exception justifiée : la valeur est un état de service, pas une donnée métier |
+| Donnée qui ne change que par vos propres mutations | Ni l'un ni l'autre | `optimisticUpdate` + invalidation de la mutation suffisent |
+| Donnée purement locale (formulaire, filtres, UI) | Ni l'un ni l'autre | État React — rien à refetcher |
+
+Convention : **toute donnée qui change côté serveur = 1 `emit_event` backend + 1 ligne de mapping `useLiveEvents` + 1 test backend.** Le polling `refetchInterval` n'est plus le réflexe par défaut.
+
+⚠️ Mémoïser le mapping passé à `useLiveEvents` (`useMemo`) : il est dans les deps de l'effet du hook — un objet recréé à chaque render re-déclenche la reconnexion SSE.
+
 ## Exemple complet — Composant CRUD
 
 ```jsx
@@ -408,6 +426,30 @@ const { data } = useApiQuery({
   params: { category: filter },
 })
 ```
+
+### ❌ Ne pas poller par réflexe une donnée qui change côté serveur
+
+```jsx
+// ❌ PROBLÈME — refetch toutes les 5 s pour « rattraper » les changements
+// d'autres utilisateurs ou d'un job de fond : latence inutile, charge réseau.
+const { data } = useApiQuery({
+  queryKey: ['items'],
+  endpoint: '/api/items',
+  refetchInterval: 5000,
+})
+```
+
+### ✅ Brancher le flux temps réel interne (useLiveEvents)
+
+```jsx
+// ✅ CORRECT — le backend émet l'événement à l'écriture, le front invalide à réception
+const mapping = useMemo(() => ({ items_changed: ['items'] }), [])
+useLiveEvents(mapping)
+
+const { data } = useApiQuery({ queryKey: ['items'], endpoint: '/api/items' })
+```
+
+`refetchInterval` reste réservé aux indicateurs de statut (health, heartbeat). Décision complète : section « Temps réel (SSE interne) vs polling » et skill `realtime-live-events`.
 
 ## DevTools
 

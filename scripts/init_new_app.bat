@@ -4,7 +4,6 @@ REM Script d'initialisation d'une nouvelle application HUB
 REM ============================================================
 REM Usage: scripts\init_new_app.bat
 REM        scripts\init_new_app.bat --clean
-REM        scripts\init_new_app.bat --tailwind
 REM ============================================================
 
 setlocal enabledelayedexpansion

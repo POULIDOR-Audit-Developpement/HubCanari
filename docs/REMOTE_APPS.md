@@ -21,7 +21,7 @@ L'application est conçue pour fonctionner **automatiquement** sur n'importe que
 1. **Copier le \`.env.example\`** vers \`.env\`
 2. **Définir l'IP du Hub** :
    \`\`\`bash
-   HUB_HOST=192.168.1.126
+   HUB_HOST=192.0.2.11
    \`\`\`
 3. **Démarrer** :
    \`\`\`bash
@@ -81,7 +81,7 @@ APP_NAME=Mon Application
 APP_DESCRIPTION=Description de l'application
 
 # === HUB ===
-HUB_HOST=192.168.1.126          # IP du Hub
+HUB_HOST=192.0.2.11          # IP du Hub
 HUB_API_PORT=8000               # Port API du Hub
 HUB_FRONTEND_PORT=80            # Port frontend du Hub
 
@@ -139,7 +139,7 @@ Ce guide detaille :
 │                                                                 │
 │  ┌─────────────────┐              ┌─────────────────────────┐   │
 │  │   Serveur Hub   │              │   Serveur Application   │   │
-│  │  192.168.1.126  │              │    192.168.1.100        │   │
+│  │  192.0.2.11  │              │    192.168.1.100        │   │
 │  │                 │              │                         │   │
 │  │  ┌───────────┐  │◄────────────►│  ┌─────────────────┐    │   │
 │  │  │  Hub API  │  │   HTTP       │  │  mon-app-api    │    │   │
@@ -177,7 +177,7 @@ L'application communique avec le Hub via son IP (\`HUB_HOST\`), pas via un rése
 **Diagnostic** :
 \`\`\`bash
 # Tester la connexion depuis le conteneur
-docker exec mon-app-api curl -v http://192.168.1.126:8000/api/health
+docker exec mon-app-api curl -v http://192.0.2.11:8000/api/health
 \`\`\`
 
 **Solutions** :

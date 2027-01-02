@@ -16,6 +16,13 @@ import { queryClient } from '@poulidor/hub-socle'
 import '@poulidor/hub-socle/styles.css'
 import './styles/index.css'
 
+// Titre de l'onglet dès le premier rendu : APP_NAME du .env, passé à l'image par
+// build arg (VITE_APP_NAME — cf. Dockerfile.frontend ; clé d'environnement en dev).
+// Le <title> de index.html n'est plus qu'un défaut neutre (plus de nom d'app
+// substitué au scaffold). Une fois la configuration chargée, le socle
+// (ConfigContext) resynchronise document.title sur l'API.
+document.title = import.meta.env.VITE_APP_NAME || document.title
+
 // Arbre providers : ErrorBoundary > ConfigProvider > AuthProvider > QueryClientProvider
 ReactDOM.createRoot(document.getElementById('root')).render(
   <React.StrictMode>

@@ -1,0 +1,375 @@
+# ============================================================
+# Manifeste des fichiers livrés par le gabarit (spec « copies pures » §6.5)
+# ============================================================
+# Chaque fichier SUIVI par git (`git ls-files`) est classé par la PREMIÈRE règle
+# dont le `glob` (fnmatch, `**` matche tout) matche son chemin. La section
+# `files` est générée par `make manifest` (scripts/build_manifest.py) : ne pas
+# l'éditer. `make manifest-check` (CI) échoue en nommant tout suivi non classé,
+# tout hash COPY périmé et toute entrée périmée.
+#
+# Classes (§6.1) :
+#   COPY            byte-identique au gabarit dans toute app à niveau — sha256 enregistré.
+#   MERGE           enrichi par l'app ; « à niveau » = fusion propre des seules clés gabarit.
+#   GENERATED_SYNC  régénéré par un outil, jamais copié ni fusionné à la main.
+#   GENERATED_ONCE  produit par INITIALISE à la création, puis propriété de l'app.
+#   SKELETON        point de départ dont l'app devient propriétaire — jamais touché.
+#   GABARIT_ONLY    outillage du gabarit, retiré de l'app générée (_apply_manifest).
+# Champs d'une règle : source (gabarit | socle | HUBCSS), managed_by (outil
+# responsable quand ce n'est pas sync_template.py), overridable (l'app peut
+# posséder son propre fichier : ni copié ni compté en dérive, §6.6).
+#
+# `generated_only` : chemins créés par INITIALISE dans l'app et absents du
+# gabarit (ou réécrits par lui) — autorisés par _apply_manifest bien que non
+# livrés.
+#
+# `merge` : stratégie de fusion des fichiers MERGE, par chemin — lue par
+# scripts/sync_template.py dans la copie du manifeste portée par l'app. lines
+# (union des lignes du gabarit), keys (seules les clés gabarit listées), env_keys
+# (clés manquantes ajoutées, valeurs de l'app conservées). Préservée par
+# `make manifest`, qui ne réécrit que `version` et `files`.
+version: "2.50.1"
+rules:
+  # --- GABARIT_ONLY : retirés de l'app générée ------------------------------
+  # Les six points d'entrée (wrappers INITIALISE.*) sont ceux de `_self_destruct`.
+  - {glob: "ACTIONS/PYTHON/INITIALISE.py", class: GABARIT_ONLY}
+  - {glob: "INITIALISE.*", class: GABARIT_ONLY}
+  - {glob: "ACTIONS/*/INITIALISE.*", class: GABARIT_ONLY}
+  - {glob: "ACTIONS/PYTHON/tests/test_init_*.py", class: GABARIT_ONLY}
+  - {glob: "scripts/build_manifest.py", class: GABARIT_ONLY}
+  - {glob: "scripts/template_e2e.sh", class: GABARIT_ONLY}
+  - {glob: "scripts/read_socle_pins.py", class: GABARIT_ONLY}
+  - {glob: "backend/tests/test_template_manifest.py", class: GABARIT_ONLY}
+  # Artefacts du gabarit : ils parlent du gabarit, pas de l'app (l'app a sa propre
+  # LICENSE.md, GENERATED_ONCE) — jamais livrés.
+  - {glob: "LICENSE", class: GABARIT_ONLY}
+  - {glob: "CONTRIBUTING.md", class: GABARIT_ONLY}
+  - {glob: "cahier-des-charges.html", class: GABARIT_ONLY}
+  - {glob: "backend/tests/test_read_socle_pins.py", class: GABARIT_ONLY}
+  # Gardes du gabarit lui-même (son conftest, son squelette, ses instructions) :
+  # fausses dans une app au conftest et au squelette différents.
+  - {glob: "backend/tests/test_socle_marker_guard.py", class: GABARIT_ONLY}
+  - {glob: "backend/tests/test_extension_points_closed.py", class: GABARIT_ONLY}
+  - {glob: "backend/tests/test_zero_identity.py", class: GABARIT_ONLY}
+  - {glob: "backend/tests/test_socle_alignement.py", class: GABARIT_ONLY}
+  - {glob: "backend/tests/test_idempotency_middleware.py", class: GABARIT_ONLY}
+  - {glob: "backend/tests/test_instructions_references.py", class: GABARIT_ONLY}
+  # Tests de sync_template.py : ils jouent sur un parc factice (dépôts git jetables),
+  # outillage du gabarit — pas livrés aux apps (scripts/sync_template.py, lui, est COPY).
+  - {glob: "backend/tests/_sync_template_fixture.py", class: GABARIT_ONLY}
+  - {glob: "backend/tests/test_sync_template_*.py", class: GABARIT_ONLY}
+  # --- COPY gérés par un autre outil (§6.7) : jamais comparés ni appliqués
+  #     par sync_template, état délégué sur une ligne distincte -------------
+  - {glob: ".opencode/skills/**", class: COPY, source: socle, managed_by: sync-app-skills.sh}
+  # Le reste de .opencode/ a pour source de vérité le gabarit : livré par sync-template.
+  - {glob: ".opencode/agent/**", class: COPY}
+  - {glob: ".opencode/command/**", class: COPY}
+  - {glob: ".opencode/plugins/**", class: COPY}
+  - {glob: "frontend/public/design-system/**", class: COPY, source: HUBCSS, managed_by: update_design_system.py}
+  # --- MERGE : l'app enrichit, seules les clés gabarit sont synchronisées ---
+  - {glob: ".gitignore", class: MERGE}
+  - {glob: "frontend/package.json", class: MERGE}
+  - {glob: ".env.example", class: MERGE}
+  # --- GENERATED_SYNC -------------------------------------------------------
+  - {glob: "frontend/package-lock.json", class: GENERATED_SYNC}
+  # --- GENERATED_ONCE (LICENSE.md est généré dans l'app : voir generated_only)
+  - {glob: "README.md", class: GENERATED_ONCE}
+  - {glob: "LICENSE.md", class: GENERATED_ONCE}
+  - {glob: "VERSION", class: GENERATED_ONCE}
+  - {glob: "CHANGELOG.md", class: GENERATED_ONCE}
+  - {glob: "hub-app.yaml", class: GENERATED_ONCE}
+  - {glob: "depends.yaml", class: GENERATED_ONCE}
+  # --- SKELETON -------------------------------------------------------------
+  - {glob: "backend/main.py", class: SKELETON}
+  - {glob: "backend/routes/**", class: SKELETON}
+  - {glob: "backend/models.py", class: SKELETON}
+  - {glob: "backend/schemas.py", class: SKELETON}
+  - {glob: "backend/services/**", class: SKELETON}
+  - {glob: "frontend/src/**", class: SKELETON}
+  - {glob: "frontend/README.md", class: SKELETON}
+  - {glob: "frontend/.instructions.md", class: SKELETON}
+  - {glob: "frontend/public/**", class: SKELETON}
+  - {glob: "docs/API.md", class: SKELETON}
+  # --- COPY overridable : l'app peut posséder son Dockerfile (§6.6) ---------
+  - {glob: "Dockerfile.backend", class: COPY, overridable: true}
+  - {glob: "Dockerfile.frontend", class: COPY, overridable: true}
+  # --- COPY : globs EXPLICITES, jamais de filet `**` — un nouveau fichier suivi
+  #     non classé doit être nommé par `--check` (COPY est la seule classe que
+  #     sync_template écrase). Ce manifeste compris : l'app garde la trace de
+  #     ce qui lui a été livré. ------------------------------------------------
+  - {glob: ".dockerignore", class: COPY}
+  - {glob: ".github/**", class: COPY}
+  - {glob: "ACTIONS/PYTHON/**", class: COPY}
+  - {glob: "SECURITY.md", class: COPY}
+  - {glob: "Makefile", class: COPY}
+  - {glob: "mcp-hub.sh", class: COPY}
+  - {glob: "nginx.conf", class: COPY}
+  - {glob: "nginx-ssl.conf", class: COPY}
+  - {glob: "security-headers.conf", class: COPY}
+  - {glob: "opencode.json", class: COPY}
+  - {glob: "template-manifest.yaml", class: COPY}
+  - {glob: "docker-compose.yml", class: COPY}
+  - {glob: "docker-compose.https.yml", class: COPY}
+  - {glob: "docker-compose.dev.yml", class: COPY}
+  - {glob: "Dockerfile.frontend.dev", class: COPY}
+  - {glob: "backend/idempotency.py", class: COPY}
+  - {glob: "backend/m2m_share.yaml.example", class: COPY}
+  - {glob: "backend/pytest.ini", class: COPY}
+  - {glob: "backend/migrations/**", class: COPY}
+  - {glob: "backend/tests/**", class: COPY}
+  - {glob: "frontend/docker-entrypoint.sh", class: COPY}
+  - {glob: "frontend/eslint.config.js", class: COPY}
+  - {glob: "frontend/index.html", class: COPY}
+  - {glob: "frontend/scripts/**", class: COPY}
+  - {glob: "frontend/vite.config.js", class: COPY}
+  - {glob: "scripts/**", class: COPY}
+  - {glob: "ssl/.gitkeep", class: COPY}
+  - {glob: "docs/**", class: COPY}
+  - {glob: "tests/test_mcp_hub_wrapper.sh", class: COPY}
+generated_only:
+  - ".env"
+  # Les 12 actions op (INITIALISE._generate_action_scripts) : un module Python
+  # sous ACTIONS/PYTHON, un wrapper bash sous ACTIONS/LINUX, un wrapper batch
+  # sous ACTIONS/WINDOWS.
+  - "ACTIONS/LINUX/BACKUP_DB.sh"
+  - "ACTIONS/LINUX/COMMIT.sh"
+  - "ACTIONS/LINUX/DELETE_DATA.sh"
+  - "ACTIONS/LINUX/LOGS.sh"
+  - "ACTIONS/LINUX/RESTART.sh"
+  - "ACTIONS/LINUX/SHELL_API.sh"
+  - "ACTIONS/LINUX/SHELL_DB.sh"
+  - "ACTIONS/LINUX/START.sh"
+  - "ACTIONS/LINUX/STATUS.sh"
+  - "ACTIONS/LINUX/STOP.sh"
+  - "ACTIONS/LINUX/TEST.sh"
+  - "ACTIONS/LINUX/UPDATE.sh"
+  - "ACTIONS/PYTHON/BACKUP_DB.py"
+  - "ACTIONS/PYTHON/COMMIT.py"
+  - "ACTIONS/PYTHON/DELETE_DATA.py"
+  - "ACTIONS/PYTHON/LOGS.py"
+  - "ACTIONS/PYTHON/RESTART.py"
+  - "ACTIONS/PYTHON/SHELL_API.py"
+  - "ACTIONS/PYTHON/SHELL_DB.py"
+  - "ACTIONS/PYTHON/START.py"
+  - "ACTIONS/PYTHON/STATUS.py"
+  - "ACTIONS/PYTHON/STOP.py"
+  - "ACTIONS/PYTHON/TEST.py"
+  - "ACTIONS/PYTHON/UPDATE.py"
+  - "ACTIONS/PYTHON/_common.py"
+  - "ACTIONS/WINDOWS/BACKUP_DB.bat"
+  - "ACTIONS/WINDOWS/COMMIT.bat"
+  - "ACTIONS/WINDOWS/DELETE_DATA.bat"
+  - "ACTIONS/WINDOWS/LOGS.bat"
+  - "ACTIONS/WINDOWS/RESTART.bat"
+  - "ACTIONS/WINDOWS/SHELL_API.bat"
+  - "ACTIONS/WINDOWS/SHELL_DB.bat"
+  - "ACTIONS/WINDOWS/START.bat"
+  - "ACTIONS/WINDOWS/STATUS.bat"
+  - "ACTIONS/WINDOWS/STOP.bat"
+  - "ACTIONS/WINDOWS/TEST.bat"
+  - "ACTIONS/WINDOWS/UPDATE.bat"
+  # Produit par INITIALISE à la création (create_license_file).
+  - "LICENSE.md"
+  # Suivi par le gabarit (SKELETON) et réécrit par INITIALISE en mode clean.
+  - "frontend/src/routes/index.jsx"
+
+# --- Fusion des fichiers MERGE (scripts/sync_template.py, spec §7.1) -----------
+# Un fichier MERGE appartient à l'app ; seules y entrent les lignes / clés du
+# gabarit listées ici, jamais une valeur de l'app n'est changée. `keys` désigne
+# les clés gabarit par leur nom exact dans le fichier (scripts `verify:ui`, pas
+# le nom de sa cible make).
+merge:
+  .gitignore: {strategy: lines}
+  frontend/package.json:
+    strategy: keys
+    scripts: [lint, build, lint:classes, verify:ui]
+    devDependencies: [eslint, "@eslint/js", eslint-plugin-react-hooks, globals]
+  .env.example: {strategy: env_keys}
+
+# --- Section générée par `make manifest` (scripts/build_manifest.py) --------
+# Tout fichier suivi, trié par chemin. `sha256` pour COPY ; template-manifest.yaml
+# ne porte pas son propre hash (pas de point fixe).
+files:
+  - {path: .dockerignore, class: COPY, source: gabarit, managed_by: null, overridable: false, sha256: 30db15c02978a9e295433f42aca096fdedd05a9dc5584791abe949fab8abaf65}
+  - {path: .env.example, class: MERGE, source: gabarit, managed_by: null, overridable: false}
+  - {path: .github/instructions/backend-tests.instructions.md, class: COPY, source: gabarit, managed_by: null, overridable: false, sha256: f8d53f475cbcc56abb970da312a2e861d1b43e10103608db9ca0eeb9df6d3ed0}
+  - {path: .github/instructions/backend.instructions.md, class: COPY, source: gabarit, managed_by: null, overridable: false, sha256: a58e4ebd54961f6be2c793611cc41a02045b0beb0d0e5cb5ae44a1e6e625122b}
+  - {path: .github/instructions/frontend.instructions.md, class: COPY, source: gabarit, managed_by: null, overridable: false, sha256: e928abf233a975d4a0e0979fa087da12341c3e0a5f49620ec64c49ac3b1236cf}
+  - {path: .github/instructions/hub-application-contract.instructions.md, class: COPY, source: gabarit, managed_by: null, overridable: false, sha256: 4129a5c23c36ba8371bf40fc5cfba1a47bd4de0a213dd14f8543621a4a5587df}
+  - {path: .github/instructions/migrations-sql.instructions.md, class: COPY, source: gabarit, managed_by: null, overridable: false, sha256: 7e003aaf47a422f1fbd3a9af12f1984909a6eb9b0e0bfcda9627582584414009}
+  - {path: .github/workflows/test.yml, class: COPY, source: gabarit, managed_by: null, overridable: false, sha256: d099f1b8defce594d66037e667e950029af54fbe9a1623403833a243bcae8be3}
+  - {path: .gitignore, class: MERGE, source: gabarit, managed_by: null, overridable: false}
+  - {path: .opencode/agent/jellycode.md, class: COPY, source: gabarit, managed_by: null, overridable: false, sha256: 52abb20c1bcd248b7a3d6c2ba11b7f9ab4193097fa77de76fb8c5ceebb9272d8}
+  - {path: .opencode/command/hub-off.md, class: COPY, source: gabarit, managed_by: null, overridable: false, sha256: 27a4bddae9b23f94af77865aa9838e6dbe517f26521b9c0842def4b4e65f71f0}
+  - {path: .opencode/command/hub-on.md, class: COPY, source: gabarit, managed_by: null, overridable: false, sha256: 8a56c86a1227435e32122536b8acc70264e422cb4cdeefc498892c638d4d997f}
+  - {path: .opencode/plugins/hub.ts, class: COPY, source: gabarit, managed_by: null, overridable: false, sha256: b1bec5f49b3946e867cce14abc52c8f3fc55b48b76421503c4d87fef6250b187}
+  - {path: .opencode/skills/app-dependencies/SKILL.md, class: COPY, source: socle, managed_by: sync-app-skills.sh, overridable: false, sha256: 0a2322e7b08012896c480e1278ff9dbb2c25bba38677e602db35f6ccd8b664bc}
+  - {path: .opencode/skills/backup-restore-ops/SKILL.md, class: COPY, source: socle, managed_by: sync-app-skills.sh, overridable: false, sha256: 12600c17f32292ad6546c73b3cf7049f01472da63c72dcce22489e96730a1e90}
+  - {path: .opencode/skills/badge-search-system/SKILL.md, class: COPY, source: socle, managed_by: sync-app-skills.sh, overridable: false, sha256: 58dcce3bfdf86730bf9db960bf995cbd1bf120724fdad6f892267c4403c50908}
+  - {path: .opencode/skills/bulk-operations/SKILL.md, class: COPY, source: socle, managed_by: sync-app-skills.sh, overridable: false, sha256: f57fd683556a238b4ccc2908c195f0658638ec1b00621a4c56220f4e5baa6f7e}
+  - {path: .opencode/skills/cache-busting-deployment/SKILL.md, class: COPY, source: socle, managed_by: sync-app-skills.sh, overridable: false, sha256: 13d0657b0eaf70c64b02ad587cd21268102678effcf89f74f69d980396a4681e}
+  - {path: .opencode/skills/data-generate/SKILL.md, class: COPY, source: socle, managed_by: sync-app-skills.sh, overridable: false, sha256: 7f3ef5da72c5ac97570e9eceb0189a3e2d7d28b96d829f35a3dda0308d25bb78}
+  - {path: .opencode/skills/deploy-troubleshoot/SKILL.md, class: COPY, source: socle, managed_by: sync-app-skills.sh, overridable: false, sha256: 209311657e7e7915d9a8d32ae94fd838b42788e3e88d8a917dcc205fd38aa5cd}
+  - {path: .opencode/skills/frontend-crud-page/SKILL.md, class: COPY, source: socle, managed_by: sync-app-skills.sh, overridable: false, sha256: 69c3df738ff274508f7b8d6da74ad7391ffba37a70504a3b4831631f66ac98cf}
+  - {path: .opencode/skills/hub-m2m-communication/SKILL.md, class: COPY, source: socle, managed_by: sync-app-skills.sh, overridable: false, sha256: d95956bad9ea9327970890248b3e6ec5a3ebb06c2db22f8bfec226ca68b7ecdd}
+  - {path: .opencode/skills/hub-mcp-usage/SKILL.md, class: COPY, source: socle, managed_by: sync-app-skills.sh, overridable: false, sha256: 18210a9dd8bcc4803091542bf2ed3220423ba06466c793237b1d557eb03f25ef}
+  - {path: .opencode/skills/hub-notifications/SKILL.md, class: COPY, source: socle, managed_by: sync-app-skills.sh, overridable: false, sha256: 1439e8e1961917c258548aa9fe955b2b5324ac6e58a2e7dcc792f741ed719431}
+  - {path: .opencode/skills/migrate-app-template/SKILL.md, class: COPY, source: socle, managed_by: sync-app-skills.sh, overridable: false, sha256: e614f4b54b3044c96430816845c098d3b7178e2bbb9b82b35756427c3327567f}
+  - {path: .opencode/skills/migrate-app-template/tests/agent-newcomer.prompt.md, class: COPY, source: socle, managed_by: sync-app-skills.sh, overridable: false, sha256: f57b4809a22a56be380fa116f12c977bc38a2de0d0f9c28a752a25455c221298}
+  - {path: .opencode/skills/react-list-rendering/SKILL.md, class: COPY, source: socle, managed_by: sync-app-skills.sh, overridable: false, sha256: 21e802e435fefdf7ad775643389b5abe7f9e86cf379fefc26160dcaf3cbe3d1a}
+  - {path: .opencode/skills/realtime-live-events/SKILL.md, class: COPY, source: socle, managed_by: sync-app-skills.sh, overridable: false, sha256: 9ea5a9177d1af234d9ef1d7bf367f939f24e3f229f346e422a580c54d9e85327}
+  - {path: .opencode/skills/release-sync/SKILL.md, class: COPY, source: socle, managed_by: sync-app-skills.sh, overridable: false, sha256: 168433cb61b3468facef182be392332a84d7629855fe914acd4bcca2f2ed8d62}
+  - {path: .opencode/skills/resilient-session/SKILL.md, class: COPY, source: socle, managed_by: sync-app-skills.sh, overridable: false, sha256: 479d84bf579618a1de5d17b335f346407b68a696758d92812095281bf32f4272}
+  - {path: .opencode/skills/verify-feature/SKILL.md, class: COPY, source: socle, managed_by: sync-app-skills.sh, overridable: false, sha256: 55b2586a1809654c4575110576bc3c379129249822ac2b7a02b5b012a2cdbf05}
+  - {path: ACTIONS/LINUX/INITIALISE.sh, class: GABARIT_ONLY, source: gabarit, managed_by: null, overridable: false}
+  - {path: ACTIONS/PYTHON/INITIALISE.py, class: GABARIT_ONLY, source: gabarit, managed_by: null, overridable: false}
+  - {path: ACTIONS/PYTHON/allocate_ports.py, class: COPY, source: gabarit, managed_by: null, overridable: false, sha256: 7273a35b76e3b223ecd834b30419697a3fec1c0186bff4921d78e33b61bc2f6e}
+  - {path: ACTIONS/PYTHON/check_image_freshness.py, class: COPY, source: gabarit, managed_by: null, overridable: false, sha256: 9a3c80ed07d93473000aa669b4c229609e039c4dcd1faeb981a9125dd8b98aad}
+  - {path: ACTIONS/PYTHON/sync_hub_host.py, class: COPY, source: gabarit, managed_by: null, overridable: false, sha256: 40ae7898efce69a0584aaaf107c18d660a7a34e4cd4e616feb359320debd51fc}
+  - {path: ACTIONS/PYTHON/test_allocate_ports.py, class: COPY, source: gabarit, managed_by: null, overridable: false, sha256: 50c0b0ad2e2dbb5c797c1c86e25578f868c12b5c26aee10a2607bc721e15234f}
+  - {path: ACTIONS/PYTHON/test_check_image_freshness.py, class: COPY, source: gabarit, managed_by: null, overridable: false, sha256: ce677fa06874a390304f2312dcf943531bd3925709246cd0f1fa105f96f9deb2}
+  - {path: ACTIONS/PYTHON/test_sync_hub_host.py, class: COPY, source: gabarit, managed_by: null, overridable: false, sha256: 1fc4023bdb70373d5dc5a16eb2cfd51000d296a99fbd728c539cd66246e45872}
+  - {path: ACTIONS/PYTHON/tests/__init__.py, class: COPY, source: gabarit, managed_by: null, overridable: false, sha256: a1c223eae1f303090b3801da53dc8ce248c49fc9e28b588dd0a65eb90a6d1f1c}
+  - {path: ACTIONS/PYTHON/tests/test_allocate_ports.py, class: COPY, source: gabarit, managed_by: null, overridable: false, sha256: fa01146e3326238f2601431d70dc72b51d7f90ee7904276414b7552fb54796b7}
+  - {path: ACTIONS/PYTHON/tests/test_init_actions.py, class: GABARIT_ONLY, source: gabarit, managed_by: null, overridable: false}
+  - {path: ACTIONS/PYTHON/tests/test_init_auto.py, class: GABARIT_ONLY, source: gabarit, managed_by: null, overridable: false}
+  - {path: ACTIONS/PYTHON/tests/test_init_clean_frontend.py, class: GABARIT_ONLY, source: gabarit, managed_by: null, overridable: false}
+  - {path: ACTIONS/PYTHON/tests/test_init_update_file.py, class: GABARIT_ONLY, source: gabarit, managed_by: null, overridable: false}
+  - {path: ACTIONS/WINDOWS/INITIALISE.bat, class: GABARIT_ONLY, source: gabarit, managed_by: null, overridable: false}
+  - {path: CHANGELOG.md, class: GENERATED_ONCE, source: gabarit, managed_by: null, overridable: false}
+  - {path: CONTRIBUTING.md, class: GABARIT_ONLY, source: gabarit, managed_by: null, overridable: false}
+  - {path: Dockerfile.backend, class: COPY, source: gabarit, managed_by: null, overridable: true, sha256: db39fa8b802efe01946e488ecf70ae68380fb2463360307d7aeac7190e13587f}
+  - {path: Dockerfile.frontend, class: COPY, source: gabarit, managed_by: null, overridable: true, sha256: 49956d42ab42f75c0dafcc219b56f930a00bc6154c749fcda9f1c065803d1e83}
+  - {path: Dockerfile.frontend.dev, class: COPY, source: gabarit, managed_by: null, overridable: false, sha256: e5bceb2114fcea493d1727644d39a36c48f5e7ca84cc4efc2e80a968e17fc6c7}
+  - {path: INITIALISE.bat, class: GABARIT_ONLY, source: gabarit, managed_by: null, overridable: false}
+  - {path: INITIALISE.py, class: GABARIT_ONLY, source: gabarit, managed_by: null, overridable: false}
+  - {path: INITIALISE.sh, class: GABARIT_ONLY, source: gabarit, managed_by: null, overridable: false}
+  - {path: LICENSE, class: GABARIT_ONLY, source: gabarit, managed_by: null, overridable: false}
+  - {path: Makefile, class: COPY, source: gabarit, managed_by: null, overridable: false, sha256: efa38706bd7758d73f6d6fd0157341b047c4db0773ca253ca7ecccb0dad4675f}
+  - {path: README.md, class: GENERATED_ONCE, source: gabarit, managed_by: null, overridable: false}
+  - {path: SECURITY.md, class: COPY, source: gabarit, managed_by: null, overridable: false, sha256: e6abfa1640ff0160e720dee6ec88e81a6c34ddc58beacb5bea7d47502f62c39c}
+  - {path: VERSION, class: GENERATED_ONCE, source: gabarit, managed_by: null, overridable: false}
+  - {path: backend/idempotency.py, class: COPY, source: gabarit, managed_by: null, overridable: false, sha256: 99fd476a020c22f49be4fb3844ba674a6308fb1a9fe31a39b422b4e40f4c6d59}
+  - {path: backend/m2m_share.yaml.example, class: COPY, source: gabarit, managed_by: null, overridable: false, sha256: 4929fe43742ebddaa5381f9e27a4d74a58977181488c3d7c262aab7bd5cf502a}
+  - {path: backend/main.py, class: SKELETON, source: gabarit, managed_by: null, overridable: false}
+  - {path: backend/migrations/.gitkeep, class: COPY, source: gabarit, managed_by: null, overridable: false, sha256: e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855}
+  - {path: backend/migrations/001_fix_datetime_timezone.sql, class: COPY, source: gabarit, managed_by: null, overridable: false, sha256: 2b75c12e64fc1ad28eae12f31f6f551d7ea16d5414c6825c53a0841b3c92152f}
+  - {path: backend/migrations/010_fix_items_tz_clean_safe.sql, class: COPY, source: gabarit, managed_by: null, overridable: false, sha256: f23a04df18020949e59fc0e16f818efa96389f2e811565ca986cf246d7a4814d}
+  - {path: backend/pytest.ini, class: COPY, source: gabarit, managed_by: null, overridable: false, sha256: 215961a92eb74cc20b30fd8ecf0a898acc0b6b75b6c14d9317e73b23e544a747}
+  - {path: backend/tests/__init__.py, class: COPY, source: gabarit, managed_by: null, overridable: false, sha256: 671c304ed9c5cdfef4f80a878abf8b162452548c048deea89eae82132b616591}
+  - {path: backend/tests/_sync_template_fixture.py, class: GABARIT_ONLY, source: gabarit, managed_by: null, overridable: false}
+  - {path: backend/tests/conftest.py, class: COPY, source: gabarit, managed_by: null, overridable: false, sha256: f932ce4b1c6fd323104a03ab5e613f43584cf17e53fcb201dcaca72130d90e59}
+  - {path: backend/tests/test_app_fine_canary.py, class: COPY, source: gabarit, managed_by: null, overridable: false, sha256: b8e6833151290c756ada53613a3f279d93db3a4d949da0817271a550715d3223}
+  - {path: backend/tests/test_app_name_build_arg.py, class: COPY, source: gabarit, managed_by: null, overridable: false, sha256: 322444fe6d2fa2869f64e1f32c9ab5e08dc154eaa06ada5f8ade27b4c3624802}
+  - {path: backend/tests/test_bump_version_lock_mirror.py, class: COPY, source: gabarit, managed_by: null, overridable: false, sha256: 35d291e783cd7e9f211ff2509958ed8e4d05685cad61d5b534abbe97827d9572}
+  - {path: backend/tests/test_bump_version_readme_badge.py, class: COPY, source: gabarit, managed_by: null, overridable: false, sha256: 84979172905b9aa3c5a98bedddedca6a9512087249fdd031777d5724b9db91ac}
+  - {path: backend/tests/test_design_system_vendored.py, class: COPY, source: gabarit, managed_by: null, overridable: false, sha256: a12893065c4bb97fed938f70f99953e4afea31ad1e129b59ea44f3ae9fd1256f}
+  - {path: backend/tests/test_dockerfile_hooks.py, class: COPY, source: gabarit, managed_by: null, overridable: false, sha256: f7d5cfd4debd663b80a58e504dfeaa9562960d1f8b06b84c79a0f14856f17356}
+  - {path: backend/tests/test_dockerfile_version_readable.py, class: COPY, source: gabarit, managed_by: null, overridable: false, sha256: c669638799ecdd1e91c92b51de68180cfa8c8a87f8dbe90ae912a476dd04399f}
+  - {path: backend/tests/test_extension_points_closed.py, class: GABARIT_ONLY, source: gabarit, managed_by: null, overridable: false}
+  - {path: backend/tests/test_fleet_fixes.py, class: COPY, source: gabarit, managed_by: null, overridable: false, sha256: 3f7d7d83fd993ed6a561b09351acc78ef7f60d08cde583230ad50185050bebec}
+  - {path: backend/tests/test_frontend_lock_sync.py, class: COPY, source: gabarit, managed_by: null, overridable: false, sha256: 80ff6041b0e5028808fba5d7a60c7e64cc00dc7570b74685d769ab91445f1ec2}
+  - {path: backend/tests/test_hub_app_yaml.py, class: COPY, source: gabarit, managed_by: null, overridable: false, sha256: ef9930b91a1f136ebc8b085f34ae2f2600cdad67bc6413ba6684a6e618037590}
+  - {path: backend/tests/test_idempotency_middleware.py, class: GABARIT_ONLY, source: gabarit, managed_by: null, overridable: false}
+  - {path: backend/tests/test_initialise_clean.py, class: COPY, source: gabarit, managed_by: null, overridable: false, sha256: 91c50407fb7a252c0d6dc78cf61604661b6985060ab2dee3a5899264e8cfe1ad}
+  - {path: backend/tests/test_initialise_cleanup.py, class: COPY, source: gabarit, managed_by: null, overridable: false, sha256: 3ebfd18da0cdd085b0854f4f87697ecc93aefe8fda985c5391fed4044cadba9d}
+  - {path: backend/tests/test_initialise_e2e.py, class: COPY, source: gabarit, managed_by: null, overridable: false, sha256: 5e99b59c6ae14993c4f547703a4a4dcfe83ee9736f9ded51025b751c5da7ee75}
+  - {path: backend/tests/test_initialise_lock_sync.py, class: COPY, source: gabarit, managed_by: null, overridable: false, sha256: c3ac65b2a25c853029458db01bc4924c63629b935f5e6c652397e9ceec5391d1}
+  - {path: backend/tests/test_initialise_manifest.py, class: COPY, source: gabarit, managed_by: null, overridable: false, sha256: d46f04b3b1960f959930d86f035391e433b658b42f8a80fcea74b08a74a11ab0}
+  - {path: backend/tests/test_initialise_readme_badge.py, class: COPY, source: gabarit, managed_by: null, overridable: false, sha256: a6e864666b3dbc166577b2c140395030e487afeb62a9148e11a497207dd69b6e}
+  - {path: backend/tests/test_initialise_zero_identity.py, class: COPY, source: gabarit, managed_by: null, overridable: false, sha256: 28c35e59a33033424c403b160ec11a97c5a5f8224292fb5a8802beab653a8089}
+  - {path: backend/tests/test_install_hooks.py, class: COPY, source: gabarit, managed_by: null, overridable: false, sha256: 6404011096e531c10ffa1d40a1bd19971ac4f8d7c64cb2c37dda48573de7574e}
+  - {path: backend/tests/test_instructions_references.py, class: GABARIT_ONLY, source: gabarit, managed_by: null, overridable: false}
+  - {path: backend/tests/test_makefile_compose_env.py, class: COPY, source: gabarit, managed_by: null, overridable: false, sha256: 554230bcce1746cc254a583243f3913ad923506b7b138a1ff28633df2396dafc}
+  - {path: backend/tests/test_makefile_test_coverage.py, class: COPY, source: gabarit, managed_by: null, overridable: false, sha256: 9f160420063ceeda3005440df9db18155788030069a45b5c52b9f17e05035288}
+  - {path: backend/tests/test_read_socle_pins.py, class: GABARIT_ONLY, source: gabarit, managed_by: null, overridable: false}
+  - {path: backend/tests/test_socle_alignement.py, class: GABARIT_ONLY, source: gabarit, managed_by: null, overridable: false}
+  - {path: backend/tests/test_socle_marker_guard.py, class: GABARIT_ONLY, source: gabarit, managed_by: null, overridable: false}
+  - {path: backend/tests/test_sync_hub_host.py, class: COPY, source: gabarit, managed_by: null, overridable: false, sha256: 388d6f94fe6c2e9d26851f7d793b14284fba52805df7bf51eb0f0461df1d52f2}
+  - {path: backend/tests/test_sync_socle_version.py, class: COPY, source: gabarit, managed_by: null, overridable: false, sha256: 2bc514ed80cc77d4dc1d9eed9f5abda491ec7ff135d122f4d853103c9e9e10d6}
+  - {path: backend/tests/test_sync_template_apply_copy.py, class: GABARIT_ONLY, source: gabarit, managed_by: null, overridable: false}
+  - {path: backend/tests/test_sync_template_apply_full.py, class: GABARIT_ONLY, source: gabarit, managed_by: null, overridable: false}
+  - {path: backend/tests/test_sync_template_check.py, class: GABARIT_ONLY, source: gabarit, managed_by: null, overridable: false}
+  - {path: backend/tests/test_sync_template_core.py, class: GABARIT_ONLY, source: gabarit, managed_by: null, overridable: false}
+  - {path: backend/tests/test_sync_template_extract.py, class: GABARIT_ONLY, source: gabarit, managed_by: null, overridable: false}
+  - {path: backend/tests/test_sync_template_merge.py, class: GABARIT_ONLY, source: gabarit, managed_by: null, overridable: false}
+  - {path: backend/tests/test_sync_template_review.py, class: GABARIT_ONLY, source: gabarit, managed_by: null, overridable: false}
+  - {path: backend/tests/test_template_manifest.py, class: GABARIT_ONLY, source: gabarit, managed_by: null, overridable: false}
+  - {path: backend/tests/test_template_pin.py, class: COPY, source: gabarit, managed_by: null, overridable: false, sha256: e0fd2f7bdfc306993a700e1ead59424a2a851c39a773c2796a986ab36cda467e}
+  - {path: backend/tests/test_update_design_system.py, class: COPY, source: gabarit, managed_by: null, overridable: false, sha256: d34022ee745eba33d2b4d05071cd581f370f6aade8d864f871fc9a1a9e0def65}
+  - {path: backend/tests/test_workflow_ci.py, class: COPY, source: gabarit, managed_by: null, overridable: false, sha256: 2f6dbe34a9f133633fd4687275e5e422b0ce22c0ad8c2ac89ac62bfc18537345}
+  - {path: backend/tests/test_workflow_version_sync.py, class: COPY, source: gabarit, managed_by: null, overridable: false, sha256: 4232b456f9e21d17748a539540fc5a270a2b03312773eff7aad644cf467656d2}
+  - {path: backend/tests/test_zero_identity.py, class: GABARIT_ONLY, source: gabarit, managed_by: null, overridable: false}
+  - {path: cahier-des-charges.html, class: GABARIT_ONLY, source: gabarit, managed_by: null, overridable: false}
+  - {path: depends.yaml, class: GENERATED_ONCE, source: gabarit, managed_by: null, overridable: false}
+  - {path: docker-compose.dev.yml, class: COPY, source: gabarit, managed_by: null, overridable: false, sha256: aa1785ae2bd55caf5bbbb9a30077fc41d82090ceefc2a9c4a61fbe452712c46c}
+  - {path: docker-compose.https.yml, class: COPY, source: gabarit, managed_by: null, overridable: false, sha256: a690f644af596874a8995446cae8c4db951f09e40f80004c95b982217bcb30b4}
+  - {path: docker-compose.yml, class: COPY, source: gabarit, managed_by: null, overridable: false, sha256: 8f6c7e4153225051a20df80321e258fd38cc5a03b64b233bc37b44805fa2aa9e}
+  - {path: docs/API.md, class: SKELETON, source: gabarit, managed_by: null, overridable: false}
+  - {path: docs/BACKUP_RESTORE.md, class: COPY, source: gabarit, managed_by: null, overridable: false, sha256: 7bc1d86e1a690a5e784313b7bd72a256e9032ccf31bd41e7564e79921898b804}
+  - {path: docs/DATA_FETCHING.md, class: COPY, source: gabarit, managed_by: null, overridable: false, sha256: 4776892f6af2caebf60a9a6265059c4b3234c1709918dc3331e1f5ff64105bb9}
+  - {path: docs/HTTPS.md, class: COPY, source: gabarit, managed_by: null, overridable: false, sha256: 05f98b3cef21f4ad1e56ee031c2eb420e7068e2ed1bf98e9f4b99ffabb62c501}
+  - {path: docs/HUB_MCP.md, class: COPY, source: gabarit, managed_by: null, overridable: false, sha256: d19a805b603862befa865d442bc478eb4710ab463cbb651865a74fd9d3fa564f}
+  - {path: docs/HUB_MESSAGES.md, class: COPY, source: gabarit, managed_by: null, overridable: false, sha256: c370552cc733996aa082c6435288c9b198d8a41de14e99788ab712e6e13d183e}
+  - {path: docs/HUB_RECOGNITION.md, class: COPY, source: gabarit, managed_by: null, overridable: false, sha256: 704e538b0ca747cf66fe1b9ffb48f05888f13b785d85ce07f6f5b53fd5111117}
+  - {path: docs/MIGRATION_M2M_CANARY.md, class: COPY, source: gabarit, managed_by: null, overridable: false, sha256: b0c251eab43cb9a22c243fe3a7d7abf1507c4c90e816b13e01a9d8da20e527fe}
+  - {path: docs/REMOTE_APPS.md, class: COPY, source: gabarit, managed_by: null, overridable: false, sha256: 121d2455e4e8c8933881e4425cb77a2090edb225eea237b217bc350071c9c885}
+  - {path: docs/SYNC_TEMPLATE.md, class: COPY, source: gabarit, managed_by: null, overridable: false, sha256: af3f553e73a5349f7ae4f40dd5407022255464ac3ee0309d92f11ef14f6391e5}
+  - {path: docs/client-profile.example.json, class: COPY, source: gabarit, managed_by: null, overridable: false, sha256: a1ced6d2491e8b92c5cc5693de9213a15d173cb93393f2bad69e3729624e53df}
+  - {path: frontend/.instructions.md, class: SKELETON, source: gabarit, managed_by: null, overridable: false}
+  - {path: frontend/README.md, class: SKELETON, source: gabarit, managed_by: null, overridable: false}
+  - {path: frontend/docker-entrypoint.sh, class: COPY, source: gabarit, managed_by: null, overridable: false, sha256: c7cdd43fe04b518f42e4b872acbbb0ff5cbaa8e64aac273b9cf33568c8641710}
+  - {path: frontend/eslint.config.js, class: COPY, source: gabarit, managed_by: null, overridable: false, sha256: 0c8a4dee7afe66e2166fafd5e20f50b44ce7c0fc25db8b8206b96bf1827c07b9}
+  - {path: frontend/index.html, class: COPY, source: gabarit, managed_by: null, overridable: false, sha256: a8962e101ef05ff36441a0f8ec7316f5f93ed1affa88c9bf0eef3bff826f0f7d}
+  - {path: frontend/package-lock.json, class: GENERATED_SYNC, source: gabarit, managed_by: null, overridable: false}
+  - {path: frontend/package.json, class: MERGE, source: gabarit, managed_by: null, overridable: false}
+  - {path: frontend/public/design-system/current/bootstrap-icons/bootstrap-icons.css, class: COPY, source: HUBCSS, managed_by: update_design_system.py, overridable: false, sha256: e8936b968b1930ff0773947b5fb02048946be6d1b590c279d2cba659e80d0795}
+  - {path: frontend/public/design-system/current/bootstrap-icons/fonts/bootstrap-icons.woff, class: COPY, source: HUBCSS, managed_by: update_design_system.py, overridable: false, sha256: f55513b7b591cb84a3b87ff0e34ea24d4831d6fedc22e54b911ca64b5b544a15}
+  - {path: frontend/public/design-system/current/bootstrap-icons/fonts/bootstrap-icons.woff2, class: COPY, source: HUBCSS, managed_by: update_design_system.py, overridable: false, sha256: 6c75710364a1ca5604267716f6d28997b26319fdb078cf11e0b42ab66ff2ea61}
+  - {path: frontend/public/design-system/current/fonts.css, class: COPY, source: HUBCSS, managed_by: update_design_system.py, overridable: false, sha256: 88dbc7f4fdeed3d8af95c100305d23c654f6e844a814ad0f02c955388167ee1c}
+  - {path: frontend/public/design-system/current/global.css, class: COPY, source: HUBCSS, managed_by: update_design_system.py, overridable: false, sha256: 36698e70ea420b0c071077e00640966705e589cdc9da8c7bed930dfdb343737f}
+  - {path: frontend/public/design-system/current/icons/lucide.svg, class: COPY, source: HUBCSS, managed_by: update_design_system.py, overridable: false, sha256: 88de1243570b52bd5c54dd36323c8dbaaa787d30176b31f5a9f248a38cb112a9}
+  - {path: frontend/public/design-system/current/manifest.json, class: COPY, source: HUBCSS, managed_by: update_design_system.py, overridable: false, sha256: 01e0913c8cd5ecd529baf1039bcf18e4e6b4386b47b179fb27fc6bd350e8e62a}
+  - {path: frontend/public/design-system/current/tokens.css, class: COPY, source: HUBCSS, managed_by: update_design_system.py, overridable: false, sha256: aa7dccb28dad217bc41871607895e37f6ccce3b3f6d64738b4bd3cfd2977f2bf}
+  - {path: frontend/public/mockServiceWorker.js, class: SKELETON, source: gabarit, managed_by: null, overridable: false}
+  - {path: frontend/scripts/lint-classes.mjs, class: COPY, source: gabarit, managed_by: null, overridable: false, sha256: 903973ffe3389326a45374e55beb0aaba0ae87b3a216812c8fc3f2f894f53ef2}
+  - {path: frontend/scripts/verify-ui.mjs, class: COPY, source: gabarit, managed_by: null, overridable: false, sha256: 28b8cf66c47cf23b4a6de6471edf4d685f5d2f9a50663242ed98c970d34ffd92}
+  - {path: frontend/src/components/ExampleList.jsx, class: SKELETON, source: gabarit, managed_by: null, overridable: false}
+  - {path: frontend/src/components/PageHeader.jsx, class: SKELETON, source: gabarit, managed_by: null, overridable: false}
+  - {path: frontend/src/components/demo/FormDemo.jsx, class: SKELETON, source: gabarit, managed_by: null, overridable: false}
+  - {path: frontend/src/main.jsx, class: SKELETON, source: gabarit, managed_by: null, overridable: false}
+  - {path: frontend/src/mocks/browser.js, class: SKELETON, source: gabarit, managed_by: null, overridable: false}
+  - {path: frontend/src/mocks/handlers.js, class: SKELETON, source: gabarit, managed_by: null, overridable: false}
+  - {path: frontend/src/router.js, class: SKELETON, source: gabarit, managed_by: null, overridable: false}
+  - {path: frontend/src/routes/demo/form.jsx, class: SKELETON, source: gabarit, managed_by: null, overridable: false}
+  - {path: frontend/src/routes/index.jsx, class: SKELETON, source: gabarit, managed_by: null, overridable: false}
+  - {path: frontend/src/routes/notFound.jsx, class: SKELETON, source: gabarit, managed_by: null, overridable: false}
+  - {path: frontend/src/routes/root.jsx, class: SKELETON, source: gabarit, managed_by: null, overridable: false}
+  - {path: frontend/src/styles/app.css, class: SKELETON, source: gabarit, managed_by: null, overridable: false}
+  - {path: frontend/vite.config.js, class: COPY, source: gabarit, managed_by: null, overridable: false, sha256: ef0cc8e2b57a03dc8be5276b115ed21cac06bce275ba544caf2f80ab242f8c36}
+  - {path: hub-app.yaml, class: GENERATED_ONCE, source: gabarit, managed_by: null, overridable: false}
+  - {path: mcp-hub.sh, class: COPY, source: gabarit, managed_by: null, overridable: false, sha256: ea9e7cb2095550a10fbd7145f2ac8f63bb80c10e676fa2bfd9af948f8b22db48}
+  - {path: nginx-ssl.conf, class: COPY, source: gabarit, managed_by: null, overridable: false, sha256: c8e376b3aff10e8a8fdb2e2a3a5ed89bffabc831c79cff78e7a00bab84687d35}
+  - {path: nginx.conf, class: COPY, source: gabarit, managed_by: null, overridable: false, sha256: 90f81481a6530a303b75b7dc281d51543b9219b6f898f05d2469a2fca2797b40}
+  - {path: opencode.json, class: COPY, source: gabarit, managed_by: null, overridable: false, sha256: 7128027950757a0eab143ab5f0e964f3ff7f78886b2ec8434b8f7bfeb6b238ac}
+  - {path: scripts/build_manifest.py, class: GABARIT_ONLY, source: gabarit, managed_by: null, overridable: false}
+  - {path: scripts/bump_version.py, class: COPY, source: gabarit, managed_by: null, overridable: false, sha256: 3836ff7daf9f270407f7ec64da0fc578836940a83b4230a149346d40ac4d2681}
+  - {path: scripts/generate-ssl.sh, class: COPY, source: gabarit, managed_by: null, overridable: false, sha256: a90f5ef4f46ef2a3334530a2a9a1f953b492b5e7ff3cad5056dfc689b5d47782}
+  - {path: scripts/generate_ai_index.py, class: COPY, source: gabarit, managed_by: null, overridable: false, sha256: a7b796cad61f7bb0d399250a8a4a7f6382c51b7e3f78af7f6846d5d6ed852a96}
+  - {path: scripts/git-hooks/pre-commit, class: COPY, source: gabarit, managed_by: null, overridable: false, sha256: e0384d036391b995376c577d31122570b90accd5acb9aaf730080db007afa339}
+  - {path: scripts/init_new_app.bat, class: COPY, source: gabarit, managed_by: null, overridable: false, sha256: 5eb7b871e1248de4e96a5970b7154fc711f06cf2e3faebb04c185542d24fa677}
+  - {path: scripts/init_new_app.py, class: COPY, source: gabarit, managed_by: null, overridable: false, sha256: c408f3d15c48bd5aa1750fbc04c83519a7bd36e2b03c804be5c06189d47c6ed3}
+  - {path: scripts/init_new_app.sh, class: COPY, source: gabarit, managed_by: null, overridable: false, sha256: 2f25f5f8f1097b18c285e7dbb7af730afa7038c91f3e8f14a5564cf2f5a53273}
+  - {path: scripts/install-hooks.sh, class: COPY, source: gabarit, managed_by: null, overridable: false, sha256: 514923683687eaf4f52111fe9469c72f54e6ce7bf762ee9303a84cfea63e5d9c}
+  - {path: scripts/read_socle_pins.py, class: GABARIT_ONLY, source: gabarit, managed_by: null, overridable: false}
+  - {path: scripts/set_app_subnet.py, class: COPY, source: gabarit, managed_by: null, overridable: false, sha256: af1795bebf7e20445e346862cc6ad81437ba9ce343464c2a4c24ff751a7c7b88}
+  - {path: scripts/sync_socle_version.py, class: COPY, source: gabarit, managed_by: null, overridable: false, sha256: 64d95fb87e120f7495db680f70b7bdf0f70f7cae2d7fdef45549d2c64cd2ba03}
+  - {path: scripts/sync_template.py, class: COPY, source: gabarit, managed_by: null, overridable: false, sha256: b165cb362d6b531c4c329030037ba8488c23138acb2b2972c6c54130db497b50}
+  - {path: scripts/template_e2e.sh, class: GABARIT_ONLY, source: gabarit, managed_by: null, overridable: false}
+  - {path: scripts/test_set_app_subnet.py, class: COPY, source: gabarit, managed_by: null, overridable: false, sha256: f3d98d7d31ac09f98579a9c8a23d15d7e3af11aa1508f77bb92f71756612d233}
+  - {path: scripts/test_update_env.py, class: COPY, source: gabarit, managed_by: null, overridable: false, sha256: fdf4db6fa6703d8d97c91f46e22e1a9760ff8d8490dc3b3020d339aa35eda3c8}
+  - {path: scripts/update_design_system.py, class: COPY, source: gabarit, managed_by: null, overridable: false, sha256: e421eef471ea5c0e1c6731642f80bd72b036781680c999838ef8010cb5a52e3f}
+  - {path: scripts/update_env.py, class: COPY, source: gabarit, managed_by: null, overridable: false, sha256: dfe761bd799d0e363f88ffde1d88c7846cb06bc74e6b16e3e33a2018e0f9e550}
+  - {path: security-headers.conf, class: COPY, source: gabarit, managed_by: null, overridable: false, sha256: a7b65dbb883d1b5c7fbbeb27998e1870c9556ab078d1b1a8a6497148e61daec6}
+  - {path: ssl/.gitkeep, class: COPY, source: gabarit, managed_by: null, overridable: false, sha256: 77b4102a117b92ae392cf0379fd11b13d90fef6e67d90303efd45a39d1538b87}
+  - {path: template-manifest.yaml, class: COPY, source: gabarit, managed_by: null, overridable: false}
+  - {path: tests/test_mcp_hub_wrapper.sh, class: COPY, source: gabarit, managed_by: null, overridable: false, sha256: d42fa640791b4fc0224f03b6d2c9d72eba4230515f7607418a820d8109ef03c8}

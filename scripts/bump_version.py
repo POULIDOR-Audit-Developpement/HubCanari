@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
+# Copyright (C) 2026 POULIDOR Audit & Développement (Valérian Poulidor)
+
 """
 Script de gestion de version automatique.
 
@@ -18,7 +21,10 @@ Le script met à jour automatiquement :
     - frontend/package.json
     - backend/main.py (version FastAPI)
     - .env.example et .env (APP_VERSION)
+    - .env.example et .env (APP_TEMPLATE_VERSION — gabarit uniquement : dans une app,
+      le pin garde la version du gabarit qui l'a générée)
     - docs/API.md (badge de version)
+    - README.md (badge de version)
     - Valide que CHANGELOG.md contient une entrée pour la version
 """
 import json
@@ -90,6 +96,26 @@ def update_package_json(version: str) -> bool:
         f.write('\n')
     
     print(f"✅ frontend/package.json: {old_version} -> {version}")
+
+    # Le lockfile porte la même identité (racine et packages[""]) : sans ce miroir,
+    # la garde backend/tests/test_frontend_lock_sync.py devient rouge au premier bump.
+    lock_path = ROOT_DIR / "frontend" / "package-lock.json"
+    if lock_path.exists():
+        try:
+            with open(lock_path, 'r', encoding='utf-8') as f:
+                lock = json.load(f)
+            changed = False
+            for holder in (lock, lock.get("packages", {}).get("", {})):
+                if isinstance(holder, dict) and holder.get("version") is not None and holder.get("version") != version:
+                    holder["version"] = version
+                    changed = True
+            if changed:
+                with open(lock_path, 'w', encoding='utf-8') as f:
+                    json.dump(lock, f, indent=2, ensure_ascii=False)
+                    f.write('\n')
+                print(f"✅ frontend/package-lock.json: version={version}")
+        except (OSError, ValueError) as e:
+            print(f"⚠️  package-lock.json non mis à jour ({e}) — lancez `npm install` dans frontend/")
     return True
 
 
@@ -175,6 +201,43 @@ def update_api_docs(version: str) -> bool:
     return True
 
 
+def update_readme_badge(version: str) -> bool:
+    """Met à jour le badge de version en tête du README.md.
+
+    Même contrat que docs/API.md :
+    - un ou plusieurs badges existants sont remplacés par un seul à la
+      nouvelle version ;
+    - sans badge existant, il est inséré après le titre H1 (style du gabarit :
+      `![version](https://img.shields.io/badge/version-X.Y.Z-blue)`).
+    """
+    readme_path = ROOT_DIR / "README.md"
+    if not readme_path.exists():
+        print(f"⚠️  README.md non trouvé, ignoré")
+        return False
+
+    content = readme_path.read_text(encoding='utf-8')
+    badge_line = f"![version](https://img.shields.io/badge/version-{version}-blue)"
+
+    # Remplacer TOUS les badges de version README existants (doublons compris).
+    badge_pattern = r'(!\[version\]\(https://img\.shields\.io/badge/version-)[\d]+\.[\d]+\.[\d]+(-blue\))'
+    new_content, n = re.subn(badge_pattern, rf'\g<1>{version}\g<2>', content)
+
+    if n == 0:
+        # Aucun badge : l'insérer après le titre H1, sinon en tête de fichier.
+        lines = new_content.split('\n')
+        if lines and lines[0].startswith('# '):
+            lines.insert(1, '')
+            lines.insert(2, badge_line)
+            new_content = '\n'.join(lines)
+        else:
+            new_content = badge_line + '\n' + new_content
+
+    if new_content != content:
+        readme_path.write_text(new_content, encoding='utf-8')
+    print(f"✅ README.md: badge version={version}")
+    return True
+
+
 def update_env_versions(version: str) -> bool:
     """Synchronise APP_VERSION dans .env.example et .env si présents."""
     updated_any = False
@@ -207,6 +270,43 @@ def update_env_versions(version: str) -> bool:
 
     if not updated_any:
         print("⚠️  Aucun fichier .env.example/.env trouvé pour synchroniser APP_VERSION")
+
+    return updated_any
+
+
+def _is_gabarit() -> bool:
+    """Ce dépôt est le gabarit (et non une app générée) : il porte `scripts/build_manifest.py`,
+    GABARIT_ONLY, jamais livré à une app. PAS `ACTIONS/PYTHON/INITIALISE.py` : 28 apps du parc
+    portent encore ce reliquat pré-R1 — prises pour le gabarit, un bump y écraserait le pin."""
+    return (ROOT_DIR / "scripts" / "build_manifest.py").is_file()
+
+
+def update_template_pin(version: str) -> bool:
+    """Resynchronise APP_TEMPLATE_VERSION dans .env.example et .env — gabarit uniquement.
+
+    Dans le gabarit, le pin suit VERSION (`.env.example` y déclare la version courante).
+    Dans une app générée, il garde la version du gabarit qui l'a produite : un bump d'app
+    ne doit JAMAIS le bouger (Review Focus 4 du plan R2). Seule une ligne
+    `APP_TEMPLATE_VERSION=` existante est remplacée, jamais insérée.
+    Retourne True si au moins un fichier a été traité, False dans une app.
+    """
+    if not _is_gabarit():
+        return False
+
+    updated_any = False
+    for filename in (".env.example", ".env"):
+        env_path = ROOT_DIR / filename
+        if not env_path.exists():
+            continue
+
+        content = env_path.read_text(encoding='utf-8')
+        new_content = re.sub(r'^APP_TEMPLATE_VERSION=.*$', f'APP_TEMPLATE_VERSION={version}',
+                             content, flags=re.MULTILINE)
+        if new_content != content:
+            env_path.write_text(new_content, encoding='utf-8')
+
+        print(f"✅ {filename}: APP_TEMPLATE_VERSION={version}")
+        updated_any = True
 
     return updated_any
 
@@ -274,6 +374,38 @@ def check_version_consistency() -> bool:
         else:
             print(f"❌ .env.example: APP_VERSION incohérent (attendu: {version})")
             all_ok = False
+
+    # Pin du gabarit (APP_TEMPLATE_VERSION) : il suit VERSION dans le gabarit seul.
+    # Dans une app, VERSION est celle de l'app et le pin celle du gabarit d'origine :
+    # aucun rapprochement n'a de sens — rien n'est vérifié.
+    if env_example_path.exists() and _is_gabarit():
+        env_example = env_example_path.read_text(encoding='utf-8')
+        pin_match = re.search(r'^APP_TEMPLATE_VERSION=(.+)$', env_example, flags=re.MULTILINE)
+        if pin_match and pin_match.group(1).strip() == version:
+            print(f"✅ .env.example: APP_TEMPLATE_VERSION={version}")
+        elif pin_match:
+            print(f"❌ .env.example: APP_TEMPLATE_VERSION={pin_match.group(1).strip()} (attendu: {version})")
+            all_ok = False
+        else:
+            print(f"❌ .env.example: APP_TEMPLATE_VERSION absent (attendu: {version})")
+            all_ok = False
+
+    # Check badge README.md
+    readme_path = ROOT_DIR / "README.md"
+    if readme_path.exists():
+        readme = readme_path.read_text(encoding='utf-8')
+        badge_match = re.search(
+            r'!\[version\]\(https://img\.shields\.io/badge/version-([\d]+\.[\d]+\.[\d]+)-blue\)',
+            readme,
+        )
+        if badge_match and badge_match.group(1) == version:
+            print(f"✅ README.md: badge version={badge_match.group(1)}")
+        elif badge_match:
+            print(f"❌ README.md: badge version={badge_match.group(1)} (attendu: {version})")
+            all_ok = False
+        else:
+            print(f"❌ README.md: badge de version absent (attendu: {version})")
+            all_ok = False
     
     # Check changelog
     if not check_changelog(version):
@@ -295,7 +427,9 @@ def sync_all(version: str) -> None:
     update_package_json(version)
     update_main_py(version)
     update_env_versions(version)
+    update_template_pin(version)
     update_api_docs(version)
+    update_readme_badge(version)
     check_changelog(version)
     
     print(f"\n✅ Synchronisation terminée!")

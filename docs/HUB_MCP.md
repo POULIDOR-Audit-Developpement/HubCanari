@@ -1,8 +1,8 @@
-# Catalogue des outils MCP du Hub (63 outils)
+# Catalogue des outils MCP du Hub (paquet hub-mcp 0.17.x : 66 outils)
 
-> Source de vérité : dépôt `hub-mcp` (plugin `hub.ts` / `hub_mcp/tools.py`). Ce document est un miroir de référence pour navigation rapide ; en cas de doute, la liste réelle est celle exposée par le serveur MCP actif. La copie `hub_mcp/` d'une app est un artefact de sync (`make sync-hub-tooling`) — toute modification des outils va dans le dépôt `hub-mcp`, pas dans la copie de l'app.
+> Source de vérité : dépôt `hub-mcp` (plugin `hub.ts` / `hub_mcp/tools.py`). Ce document est un miroir de référence pour navigation rapide ; en cas de doute, la liste réelle est celle exposée par le serveur MCP actif. Le serveur est consommé comme **paquet** (`HUB_MCP_VERSION` dans `.env`) : `mcp-hub.sh` l'installe dans le venv partagé du parc depuis les releases publiques — plus aucune copie `hub_mcp/` dans le dépôt, toute modification des outils va dans le dépôt `hub-mcp`.
 
-Le serveur MCP `hub` expose **63 outils** (`hub_*`) pour piloter et observer le Hub depuis l'agent opencode. Déclaré dans `opencode.json`, il délègue 100% des appels à un client Hub via `call_hub_endpoint(path, method, json)`. Chaque outil mappe vers un endpoint Hub réel — pas besoin de construire des `curl` ou `fetch` manuels.
+Le serveur MCP `hub` (paquet `hub-mcp` **0.17.x**, installé dans le venv partagé du parc via `mcp-hub.sh` — plus aucune copie embarquée) expose **66 outils** (`hub_*`) pour piloter et observer le Hub depuis l'agent opencode. Déclaré dans `opencode.json`, il délègue 100% des appels à un client Hub via `call_hub_endpoint(path, method, json)`. Chaque outil mappe vers un endpoint Hub réel — pas besoin de construire des `curl` ou `fetch` manuels.
 
 > Légende : 🔓 = public/SA-accessible en mode app · 🔒 = réservé aux utilisateurs (403 en mode app → mode standalone requis). ⚠️ = opération destructive (rétrogradée en `ask` par le plugin de sécurité, voir le skill `hub-mcp-usage`).
 
@@ -32,6 +32,7 @@ Le serveur MCP `hub` expose **63 outils** (`hub_*`) pour piloter et observer le 
 | `hub_user_get` | Détail d'un utilisateur | 🔒 |
 | `hub_user_create` | Créer un nouvel utilisateur | 🔒 |
 | `hub_user_update` | Modifier un utilisateur | 🔒 |
+| `hub_user_delete` | Supprimer un utilisateur ⚠️ | 🔒 |
 | `hub_user_set_app_roles` | Assigner des rôles (par app) à un utilisateur | 🔒 |
 | `hub_user_bulk_create` | Créer plusieurs utilisateurs en une fois | 🔒 |
 | `hub_user_bulk_roles` | Assigner des rôles à plusieurs utilisateurs à la fois | 🔒 |
@@ -106,11 +107,14 @@ Le serveur MCP `hub` expose **63 outils** (`hub_*`) pour piloter et observer le 
 
 | Outil | Rôle | |
 |-------|------|--|
+| `hub_parc_state` | État compact du parc en un appel (santé/version du Hub, apps, nb users, messages non lus, services partagés) | 🔓 |
 | `hub_health` | Healthcheck du Hub | 🔓 |
 | `hub_config` | Hôte public du Hub (`/api/config/hub-host`) | 🔓 |
 | `hub_system_time` | Heure système du Hub | 🔓 |
 | `hub_admin_settings` | Lire un paramètre par sa clé (`key`) | 🔒 |
 | `hub_admin_ports_status` | État de l'allocation des ports | 🔒 |
+| `hub_atelier_list` | Lister les ateliers actifs du parc (apps en atelier) | 🔒 |
+| `hub_atelier_close_all` | Fermer tous les ateliers actifs (compose down des projets `-ws`) ⚠️ | 🔒 |
 | `hub_raw_call` | Appel HTTP brut à un endpoint Hub (méthode, body, params libres) | 🔓 |
 
 > **Outils retirés (v0.3.0)** — routes inexistantes sur le Hub v3.12 : `hub_pki_*`, `hub_design_*`, `hub_admin_info`, `hub_admin_dns_status`, `hub_discovery_proxy`, `hub_backup_export_env`, `hub_backup_import_env`, `hub_user_reset_password`.
@@ -151,3 +155,24 @@ Agent → hub_backup_list app_slug=mon-app   # Quels backups existent ? (SA ok)
 Agent → hub_backup_stats                   # Taille, âge ? (standalone)
 Agent → hub_backup_trigger app_slug=mon-app # Déclencher un backup (standalone)
 ```
+
+> ℹ️ Consommé comme **paquet** (66 outils depuis hub-mcp 0.17.x). La version installée est épinglée par `HUB_MCP_VERSION` (`.env`, défaut `0.17.2`) — pour bénéficier du catalogue complet, monter la variable puis `bash mcp-hub.sh` (réinstall idempotente depuis le cache/release) ; vérification : `make hub-mcp-check`.
+
+## Dépannage — impasse M2M « réinscription refusée » (réparation T1)
+
+Au register d'une app, le Hub répond `401 Réinscription refusée… token M2M du
+propriétaire requis` (règle Hub du 25/11/2026) : un Service Account owner
+existe déjà pour le slug, mais l'app a perdu ses credentials (volume
+`storage` absent, neuf ou recréé).
+
+Réparation en mode **standalone admin** (profil `full`, via `hub_raw_call`) :
+
+| Étape | Appel | Note |
+|---|---|---|
+| 1. Sauvegarder le SA | `GET /api/service-accounts/{id}` | JSON horodaté dans un **répertoire dédié durable** — jamais `/tmp` |
+| 2. Supprimer ce SA | `DELETE /api/service-accounts/{id}` | son seul usage (le token dont l'app a perdu les credentials) est mort |
+| 3. Self-heal | — | la boucle de reconnexion de l'app repasse par le flow T1 : register sans token depuis le réseau Docker → nouveau SA + credentials frais + liens partagés rétablis (15-35 s observés) |
+| 4. Vérifier | volume + restart | credentials `0600` dans `/app/storage`, l'app redémarre **sans** créer un nouveau SA |
+
+Prérequis : `/app/storage` doit **exister et être persistant** avant la
+réparation — sinon le cycle perte → réparation recommence.

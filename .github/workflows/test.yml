@@ -1,0 +1,303 @@
+# SPDX-License-Identifier: MIT
+# Copyright (C) 2026 POULIDOR Audit & Développement (Valérian Poulidor)
+
+# Suite du gabarit : à chaque push sur main et sur chaque pull request.
+#
+# `make test` couvre toute la suite sur un hôte pourvu du socle ; ici, le socle
+# n'est pas installable sur un runner : absent de PyPI et de ce dépôt, il n'est
+# publié que dans le dépôt HUBsocle (privé) et dans son image de registre. Les
+# jobs tournent donc sans lui, et rien de ce qui vit ailleurs n'est recopié :
+#
+# - job pytest : `pytest -m "not socle"`. Les tests qui exigent le socle portent
+#   le marqueur `socle` (backend/pytest.ini, garde test_socle_marker_guard.py) et
+#   se laissent collecter sans erreur ; le conftest se charge sans le paquet.
+#   Fini la liste manuelle de modules (un nouveau test socle-dépendant ne casse
+#   plus le job, et le workflow reste valable pour toute app) ;
+# - pins de la stack de test : LUS dans HUBsocle/backend/pyproject.toml (checkout
+#   sparse) — même version exacte que l'image, suivis sans éditer ce fichier
+#   quand le socle monte ;
+# - outils ESLint : versions LUES dans frontend/package.json ;
+# - Node : la majeure de l'image, LUE dans Dockerfile.frontend.
+#
+# Python 3.11 : version de l'image du socle (images/api/Dockerfile,
+# python:3.11-slim) ; 3.12 : version des stations de développement.
+#
+# Le socle est lu depuis son dépôt PUBLIC (poulidor-hub/HUBsocle, canal stable) :
+# aucun secret n'est requis, et la CI prouve le gabarit contre le socle qu'une
+# machine hors parc reçoit. La version testée est affichée dans le journal.
+name: Tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  pytest:
+    name: Suite pytest sans le socle
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.11", "3.12"]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      # Pins de la stack de test : LUS dans HUBsocle/backend/pyproject.toml
+      # (checkout sparse du seul fichier utile + VERSION, dépôt public → pas de
+      # secret). Mode non-cone requis pour un motif de fichier.
+      - name: HUBsocle/backend/pyproject.toml (checkout sparse, canal public)
+        uses: actions/checkout@v4
+        with:
+          repository: poulidor-hub/HUBsocle
+          token: ${{ github.token }}
+          sparse-checkout: |
+            backend/pyproject.toml
+            VERSION
+          sparse-checkout-cone-mode: false
+          path: ${{ github.workspace }}/HUBsocle
+          persist-credentials: false
+
+      - name: Socle testé (canal public)
+        run: |
+          echo "socle du canal public : v$(cat "$GITHUB_WORKSPACE/HUBsocle/VERSION")"
+
+      - name: Python ${{ matrix.python-version }}
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+
+      # Les trois versions exactes de l'image vont dans $GITHUB_ENV : plus aucun
+      # littéral de pin dans ce workflow (garde test_workflow_has_no_duplicated_pins).
+      - name: Pins (lus dans HUBsocle/backend/pyproject.toml)
+        shell: bash
+        run: python3 scripts/read_socle_pins.py HUBsocle/backend/pyproject.toml >> "$GITHUB_ENV"
+
+      # Outils de test dans les bornes du socle ; les pins exacts viennent d'ici.
+      - name: Dépendances de test
+        run: |
+          pip install --no-cache-dir \
+            "pytest>=7.4.0,<9.0" "pytest-asyncio>=0.21.2,<1.0" "pyyaml>=6.0,<7.0" \
+            "httpx>=0.26.0,<1.0" \
+            "fastapi == $FASTAPI_VERSION" \
+            "starlette == $STARLETTE_VERSION" \
+            "opentelemetry-api == $OTEL_VERSION"
+
+      - name: Suite pytest (backend/tests, sans le socle)
+        working-directory: backend
+        run: python -m pytest -m "not socle"
+
+      - name: Suite d'outillage du gabarit (ACTIONS, scripts, harnois mcp-hub — sans le socle)
+        run: make test-outillage
+
+      # Gardes du gabarit seul : le workflow est une COPIE livrée aux apps, où
+      # scripts/build_manifest.py n'existe pas (GABARIT_ONLY, jamais livré).
+      - name: Manifeste (fichiers suivis classés, hashes COPY à jour)
+        if: hashFiles('scripts/build_manifest.py') != ''
+        run: make manifest-check
+
+  # ESLint du frontend, sans le socle : `@poulidor/hub-socle` est une dépendance
+  # `file:../socle/frontend` absente du runner (même raison que le job pytest
+  # ci-dessus) ; or `npm run lint` (raccordé à `npm run build`) ne résout aucun
+  # import — il n'a besoin que des outils de lint. La dépendance file: est donc
+  # retirée du package.json du runner (mutation du workspace, jamais commitée)
+  # et seuls ces outils sont ajoutés. Rien de recopié ici : la majeure Node est
+  # celle de l'image (Dockerfile.frontend), les versions des outils celles du
+  # package.json.
+  frontend-lint:
+    name: ESLint frontend (sans le socle)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      # La CI suit l'image : `FROM node:<N>-alpine` de Dockerfile.frontend, lu
+      # ici → $GITHUB_ENV (garde test_workflow_node_matches_dockerfile).
+      - name: Majeure Node (lue dans Dockerfile.frontend)
+        shell: bash
+        run: |
+          major="$(sed -nE 's/^FROM[[:space:]]+node:([0-9]+).*/\1/p' ../Dockerfile.frontend | head -n 1)"
+          [ -n "$major" ] || { echo "::error::majeure Node introuvable dans Dockerfile.frontend (ligne FROM node:<N>)"; exit 1; }
+          echo "NODE_MAJOR=$major" >> "$GITHUB_ENV"
+
+      - name: Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_MAJOR }}
+
+      # Outils de lint : les versions sont LUES dans devDependencies (package.json).
+      - name: Outils de lint (versions lues dans package.json)
+        shell: bash
+        run: |
+          tools="$(node -e '
+            const dev = require("./package.json").devDependencies;
+            const names = ["eslint", "@eslint/js", "eslint-plugin-react-hooks", "globals"];
+            const missing = names.filter((n) => !(n in dev));
+            if (missing.length) {
+              console.error("devDependencies absentes du package.json : " + missing.join(", "));
+              process.exit(1);
+            }
+            process.stdout.write(names.map((n) => n + "@" + dev[n]).join(" "));
+          ')"
+          echo "ESLINT_TOOLS=$tools" >> "$GITHUB_ENV"
+
+      # shellcheck disable=SC2086  # $ESLINT_TOOLS : quatre mots, séparation voulue
+      - name: Outils de lint (sans la dépendance socle)
+        run: |
+          npm pkg delete 'dependencies.@poulidor/hub-socle'
+          npm install --no-save --no-package-lock --ignore-scripts --no-audit --no-fund $ESLINT_TOOLS
+
+      - name: npm run lint
+        run: npm run lint
+
+  # Cohérence VERSION / CHANGELOG / badge (conception T3, task-12 §3.2 :
+  # « C2, C3, C4 en inline, puis le contrôle natif »). C2, C3 et le contrôle
+  # natif sont bloquants ; C4 (ordre du CHANGELOG — inversions historiques à
+  # réordonner, §6 ét. 3) et C6 (badge README, §6 ét. 4) restent
+  # informationnels en cette vague, sorties visibles dans les logs.
+  version-sync:
+    name: VERSION / CHANGELOG cohérents
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Tête du CHANGELOG = VERSION (C2)
+        run: |
+          V="$(cat VERSION)"
+          H="$(grep -o '^## \[[0-9.]*\]' CHANGELOG.md | head -n1 | tr -d '#[] ')"
+          [ "$H" = "$V" ] || { echo "tête du CHANGELOG=$H, VERSION=$V"; exit 1; }
+
+      - name: Entrée de tête rédigée (C3)
+        run: |
+          if awk '/^## \[/{c++; next} c==1' CHANGELOG.md | grep -q 'À compléter\|créée automatiquement par'; then
+            echo "l'entrée de tête du CHANGELOG est un placeholder"; exit 1
+          fi
+
+      - name: Ordre du CHANGELOG (C4, informationnel)
+        run: |
+          H="$(grep -o '^## \[[0-9.]*\]' CHANGELOG.md | tr -d '#[] ')"
+          if [ "$H" != "$(printf '%s\n' "$H" | sort -V -r)" ]; then
+            echo "ℹ CHANGELOG : en-têtes hors d'ordre (informationnel — réordonnage prévu, conception §6 ét. 3)"
+          fi
+
+      - name: Badge README = VERSION (C6, informationnel)
+        run: |
+          V="$(cat VERSION)"
+          grep -q "img.shields.io/badge/version-$V-blue" README.md \
+            || echo "ℹ badge README en retard sur VERSION=$V (informationnel — rattrapage prévu, conception §6 ét. 4)"
+
+      - name: Contrôle natif (bump_version.py --check)
+        run: python3 scripts/bump_version.py --check
+
+  # Preuve de bout en bout : une app neuve générée depuis HEAD (scripts/template_e2e.sh)
+  # passe sa suite complète — garde d'exactitude, suite ACTIONS/PYTHON de l'app,
+  # cohérence de version, docker compose config (CLI seule), build du front, hooks
+  # Git en dépôt et en worktree. Le socle y est requis pour le build front
+  # (dépendance file:../socle/frontend) : checkout sparse de sa partie frontend,
+  # hors du workspace du gabarit. Sans le secret, échec explicite — jamais de silence.
+  # Nature du dépôt : ce workflow est une COPIE livrée aux apps, où
+  # scripts/build_manifest.py n'existe pas (GABARIT_ONLY, retiré de l'app générée).
+  # C'est LUI le marqueur du gabarit — jamais ACTIONS/PYTHON/INITIALISE.py : 28 apps
+  # du parc portent encore ce reliquat pré-R1, et leur CI relancerait template-e2e.
+  # `hashFiles` au niveau d'un JOB s'évalue avant tout checkout (workspace vide,
+  # toujours faux) : la détection passe par ce job et sa sortie.
+  detect-nature:
+    name: Nature du dépôt (gabarit ou app)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      gabarit: ${{ steps.nature.outputs.gabarit }}
+    steps:
+      - name: Checkout (scripts/build_manifest.py seul)
+        uses: actions/checkout@v4
+        with:
+          sparse-checkout: scripts/build_manifest.py
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+
+      - name: Nature
+        id: nature
+        run: echo "gabarit=$([ -f scripts/build_manifest.py ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+
+  template-e2e:
+    name: App neuve générée depuis HEAD et vérifiée (template_e2e.sh)
+    needs: detect-nature
+    if: needs.detect-nature.outputs.gabarit == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      # Socle du canal public (dépôt public, pas de secret) : le build front de
+      # l'app générée est prouvé contre le socle qu'une machine hors parc reçoit.
+      - name: HUBsocle/frontend (checkout sparse, canal public)
+        uses: actions/checkout@v4
+        with:
+          repository: poulidor-hub/HUBsocle
+          token: ${{ github.token }}
+          sparse-checkout: |
+            frontend
+            VERSION
+            backend/pyproject.toml
+          path: ${{ github.workspace }}/HUBsocle
+          persist-credentials: false
+
+      - name: Socle testé (canal public)
+        run: |
+          echo "socle du canal public : v$(cat "$GITHUB_WORKSPACE/HUBsocle/VERSION")"
+
+      # Même stack de test que le job pytest (la suite backend complète de l'app
+      # générée importe fastapi pour ses tests sans socle) : pins lus dans le socle.
+      - name: Pins (lus dans HUBsocle/backend/pyproject.toml)
+        shell: bash
+        run: python3 scripts/read_socle_pins.py HUBsocle/backend/pyproject.toml >> "$GITHUB_ENV"
+
+      # La CI suit l'image : `FROM node:<N>-alpine` de Dockerfile.frontend, lu
+      # ici → $GITHUB_ENV (garde test_workflow_node_matches_dockerfile).
+      - name: Majeure Node (lue dans Dockerfile.frontend)
+        shell: bash
+        run: |
+          major="$(sed -nE 's/^FROM[[:space:]]+node:([0-9]+).*/\1/p' Dockerfile.frontend | head -n 1)"
+          [ -n "$major" ] || { echo "::error::majeure Node introuvable dans Dockerfile.frontend (ligne FROM node:<N>)"; exit 1; }
+          echo "NODE_MAJOR=$major" >> "$GITHUB_ENV"
+
+      - name: Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_MAJOR }}
+
+      - name: Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      # pytest : la suite ACTIONS/PYTHON de l'app générée (étape 4 du script).
+      - name: pytest
+        run: |
+          pip install --no-cache-dir \
+            "pytest>=7.4.0,<9.0" "pytest-asyncio>=0.21.2,<1.0" "pyyaml>=6.0,<7.0" \
+            "httpx>=0.26.0,<1.0" \
+            "fastapi == $FASTAPI_VERSION" \
+            "starlette == $STARLETTE_VERSION" \
+            "opentelemetry-api == $OTEL_VERSION"
+
+      - name: template_e2e.sh
+        env:
+          HUBSOCLE_DIR: ${{ github.workspace }}/HUBsocle
+        run: bash scripts/template_e2e.sh

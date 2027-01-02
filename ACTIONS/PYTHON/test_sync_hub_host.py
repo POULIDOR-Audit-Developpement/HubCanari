@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
+# Copyright (C) 2026 POULIDOR Audit & Développement (Valérian Poulidor)
+
 """Tests unitaires de sync_hub_host.py — stdlib uniquement (pas de dépendance pytest externe)."""
 import json
 import socket
@@ -60,9 +63,9 @@ def test_set_env_var_appends_missing(tmp_path):
 
 def test_get_local_ip_returns_ip(monkeypatch):
     fake_sock = MagicMock()
-    fake_sock.getsockname.return_value = ("192.168.1.50", 12345)
+    fake_sock.getsockname.return_value = ("192.0.2.12", 12345)
     monkeypatch.setattr(socket, "socket", lambda *a, **k: fake_sock)
-    assert sync_hub_host.get_local_ip() == "192.168.1.50"
+    assert sync_hub_host.get_local_ip() == "192.0.2.12"
 
 
 def test_get_local_ip_excludes_docker_172(monkeypatch):
@@ -149,6 +152,12 @@ def _patch_env(monkeypatch, tmp_path, hub_host="9.9.9.9", hub_api_port="8000"):
 def test_main_quiet_updates_when_changed(monkeypatch, tmp_path, capsys):
     env_file = _patch_env(monkeypatch, tmp_path, hub_host="9.9.9.9")
     monkeypatch.setattr(sync_hub_host, "discover_hub_host", lambda c, p, t=1.5: "1.2.3.4")
+    # L'hôte annoncé doit être joignable : sans ce mock, la garde anti-IP-morte
+    # (11/2026) sonde le réseau réel et, si un Hub y répond, adopte l'IP LAN à
+    # la place de l'annonce — le test échoue alors sur toute machine où tourne
+    # un Hub.
+    monkeypatch.setattr(sync_hub_host, "query_hub_host_full",
+                        lambda h, p, t=1.5: {"host": h} if h == "1.2.3.4" else None)
     rc = sync_hub_host.main(["--quiet"])
     assert rc == 0
     assert "HUB_HOST=1.2.3.4" in env_file.read_text()
@@ -215,7 +224,7 @@ def test_main_interactive_eoferror_returns_1(monkeypatch, tmp_path, capsys):
 def test_main_builds_candidate_order(monkeypatch, tmp_path):
     """Vérifie l'ordre des candidats : current, localhost, 127.0.0.1, local_ip, host.docker.internal."""
     _patch_env(monkeypatch, tmp_path, hub_host="9.9.9.9")
-    monkeypatch.setattr(sync_hub_host, "get_local_ip", lambda: "192.168.1.50")
+    monkeypatch.setattr(sync_hub_host, "get_local_ip", lambda: "192.0.2.12")
     seen = []
     def fake_discover(candidates, port, timeout=1.5):
         seen.extend(candidates)
@@ -223,7 +232,7 @@ def test_main_builds_candidate_order(monkeypatch, tmp_path):
     monkeypatch.setattr(sync_hub_host, "discover_hub_host", fake_discover)
     monkeypatch.setattr("builtins.input", lambda prompt="": "")  # Entrée = garder current
     sync_hub_host.main([])
-    assert seen == ["9.9.9.9", "localhost", "127.0.0.1", "192.168.1.50", "host.docker.internal"]
+    assert seen == ["9.9.9.9", "localhost", "127.0.0.1", "192.0.2.12", "host.docker.internal"]
 
 
 # --- Garde : pas de .env (ne jamais créer un .env partiel) ---
@@ -347,12 +356,12 @@ def test_sync_keeps_host_when_current_answers_legacy_announce(tmp_path, monkeypa
     (injoignable depuis le réseau dédié de l'app). Le Hub répond via le
     HUB_HOST courant (IP LAN) → HUB_HOST est CONSERVÉ, annonce ignorée."""
     env = tmp_path / ".env"
-    env.write_text("HUB_HOST=192.168.1.68\nHUB_API_PORT=18100\n")
+    env.write_text("HUB_HOST=192.0.2.10\nHUB_API_PORT=18100\n")
     monkeypatch.setattr(sync_hub_host, "ENV_PATH", env)
     before = env.read_text()
     def fake_query(host, port, timeout=1.5):
         # Le Hub répond via l'IP LAN ; sa réponse annonce son IP interne.
-        return {"host": "172.26.0.3"} if host == "192.168.1.68" else None
+        return {"host": "172.26.0.3"} if host == "192.0.2.10" else None
     monkeypatch.setattr(sync_hub_host, "query_hub_host_full", fake_query)
     rc = sync_hub_host.main(["--quiet"])
     assert rc == 0
@@ -363,13 +372,13 @@ def test_sync_keeps_host_when_current_answers_legacy_announce(tmp_path, monkeypa
 def test_sync_interactive_keeps_host_when_current_answers(tmp_path, monkeypatch, capsys):
     """Mode interactif : même garde, message explicite avec l'annonce ignorée."""
     env = tmp_path / ".env"
-    env.write_text("HUB_HOST=192.168.1.68\nHUB_API_PORT=18100\n")
+    env.write_text("HUB_HOST=192.0.2.10\nHUB_API_PORT=18100\n")
     monkeypatch.setattr(sync_hub_host, "ENV_PATH", env)
     def fake_query(host, port, timeout=1.5):
-        return {"host": "172.26.0.3"} if host == "192.168.1.68" else None
+        return {"host": "172.26.0.3"} if host == "192.0.2.10" else None
     monkeypatch.setattr(sync_hub_host, "query_hub_host_full", fake_query)
     rc = sync_hub_host.main([])
     assert rc == 0
-    assert "HUB_HOST=192.168.1.68" in env.read_text()
+    assert "HUB_HOST=192.0.2.10" in env.read_text()
     out = capsys.readouterr().out
     assert "conservé" in out and "172.26.0.3" in out

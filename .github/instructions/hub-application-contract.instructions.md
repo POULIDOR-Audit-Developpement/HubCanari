@@ -14,7 +14,6 @@ applyTo:
   - "hub/app/schemas.py"
   - "INTEGRATION.md"
   - "how2endpoint.md"
-  - "HUBNotifCenter.md"
   - "vaultRestorHUB.md"
 ---
 

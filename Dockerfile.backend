@@ -1,12 +1,48 @@
-# Canary Socle — app fine sur socle POULIDOR
-# (cf. docs/REFERENCE-APP-FINE.md — le socle complet vient de l'image)
+# HUBapp Template — app fine de démonstration sur socle POULIDOR
+# Le socle (poulidor/socle-api) fournit tout le transverse : auth, config,
+# database, hub_client, backup, outbox, routes core/items/preferences…
+# L'app n'ajoute QUE son métier (ici : rien — c'est la démo du socle).
 ARG SOCLE_VERSION
 FROM poulidor/socle-api:${SOCLE_VERSION}
 COPY backend/ /app/
-
+# `--chmod=644` : le socle (≥ 2.54) lit /app/VERSION à l'import sous `appuser`
+# (hub_socle.config), et COPY préserve le mode hôte — un VERSION en 600 (umask
+# 077 d'une session, invisible pour git) donnait une image root:600 →
+# PermissionError → crash-loop de l'api (incident 31/12/2026, intercepté en
+# atelier).
+COPY --chmod=644 VERSION /app/VERSION
 # Scripts host du template (sync_socle_version, update_design_system, env…) —
 # requis EN CONTENEUR par les tests backend qui les importent
 # (tests/test_sync_socle_version.py, tests/test_update_design_system.py :
-# chemin conteneur /app/scripts). ADDITION inversion 12/11/2026 — vague app fines.
+# chemin conteneur /app/scripts documenté dans leur docstring, mais jamais
+# copié → ModuleNotFoundError en collecte, make test-docker rouge depuis
+# l'introduction des tests). 144K, __pycache__ exclu par .dockerignore.
 COPY scripts/ /app/scripts/
-COPY VERSION /app/VERSION
+
+# depends.yaml — lu par le socle (_load_depends_yaml : backend/ puis racine
+# /app) et poussé au Hub à chaque register (_push_deps_to_hub, best-effort).
+# Sans COPY, la déclaration de dépendances n'atteint jamais le dashboard
+# Hub (parc : gap constaté et corrigé sur trois applications du parc
+# le 11/11/2026 ; pattern repris de celle qui l'avait ajouté à la main).
+COPY depends.yaml /app/depends.yaml
+
+# Défense en profondeur : COPY préserve le mode hôte — un checkout en 600
+# (umask 077 d'une session ou d'un tooling, invisible pour git) donnerait une
+# image root:600, illisible par appuser (crash-loop au démarrage ; incident
+# 31/12/2026 sur un hôte externe après une MAJ par fast-forward sous umask
+# 077). L'image socle finit en USER appuser : le RUN passe par root puis rend
+# la main à appuser (Config.User). a+rX : lecture pour tous, +x sur les
+# dossiers et les fichiers déjà exécutables ; no-op sur un checkout sain.
+USER root
+# Hooks de build par fichiers de données (spec « copies pures » §6.6) : les paquets
+# propres à une app ne s'éditent plus dans ce Dockerfile (qui reste une copie pure
+# du gabarit). `COPY backend/ /app/` les pose à la racine de /app ; absents (cas du
+# gabarit et de la plupart des apps) → no-op. Avant le chmod : tout ce qu'ils
+# écrivent sous /app reste lisible par appuser.
+#   backend/apt-packages.txt       — un paquet système par ligne (apt-get install)
+#   backend/requirements-app.txt   — requirements pip de l'app (pip install -r)
+# Ni l'un ni l'autre ne doivent entrer dans .dockerignore.
+RUN if [ -f /app/apt-packages.txt ]; then apt-get update && grep -vE '^\s*(#|$)' /app/apt-packages.txt | xargs -r apt-get install -y --no-install-recommends && rm -rf /var/lib/apt/lists/*; fi
+RUN if [ -f /app/requirements-app.txt ]; then pip install --no-cache-dir -r /app/requirements-app.txt; fi
+RUN chmod -R a+rX /app
+USER appuser

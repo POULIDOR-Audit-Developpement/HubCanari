@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
+# Copyright (C) 2026 POULIDOR Audit & Développement (Valérian Poulidor)
+
 """
 Tests de non-duplication pour update_env.py — autonomes, sans Docker ni pytest.
 
@@ -261,8 +264,8 @@ def _(tmp):
     mod.detect_app_subnet = lambda slug, repo: None
     # Compose réel : APP_SUBNET est requis via la syntaxe ${APP_SUBNET:?...}
     write_case(tmp,
-               env="APP_SLUG=inventaire-si\nFRONTEND_PORT=4240\nAPP_SUBNET=\n",
-               example="APP_SLUG=inventaire-si\nFRONTEND_PORT=4240\nAPP_SUBNET=\n",
+               env="APP_SLUG=exemple-app\nFRONTEND_PORT=4240\nAPP_SUBNET=\n",
+               example="APP_SLUG=exemple-app\nFRONTEND_PORT=4240\nAPP_SUBNET=\n",
                compose="services:\n  frontend:\n    networks:\n      app-network:\n"
                        "        ipam:\n          config:\n"
                        "            - subnet: ${APP_SUBNET:?APP_SUBNET manquant}\n")

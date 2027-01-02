@@ -53,6 +53,7 @@ coverage.xml
 # Environments
 .env
 .env.pre-*
+.env.bak*
 # Allowlist de partage IA (copiée depuis backend/m2m_share.yaml.example, par-app)
 backend/m2m_share.yaml
 .venv
@@ -101,6 +102,8 @@ secrets/
 
 # SSL certificats générés
 ssl/server.*
+# openssl.cnf : fichier généré par station (contient l'IP LAN locale) — jamais versionné
+ssl/openssl.cnf
 
 # Backups générés
 *.zip
@@ -115,6 +118,8 @@ backups/
 # Worktrees agents (cf. .opencode/skills/agent-isolation-git)
 .worktrees/
 
+# Sauvegardes de `make sync-template-apply` (scripts/sync_template.py), par station
+.sync-template/
 # Cache runtime JWKS (écrit par hub_auth — jamais versionné)
 backend/storage/
 socle

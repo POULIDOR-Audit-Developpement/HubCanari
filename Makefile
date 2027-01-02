@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: MIT
+# Copyright (C) 2026 POULIDOR Audit & Développement (Valérian Poulidor)
+
 # ============================================================
 # Makefile - HUBapp Template
 # ============================================================
@@ -11,21 +14,48 @@
 #   make logs          Voir les logs
 # ============================================================
 
-# Charger les variables .env si le fichier existe
+# Charger les variables .env si le fichier existe.
+# NB : les valeurs sont figées AU PARSING de make. sync-env (prérequis de build,
+# up, dev) réécrit .env pendant la même invocation (APP_SOCLE_VERSION, APP_VERSION,
+# ports…) : passé sync-env, l'environnement exporté est PÉRIMÉ. Les appels compose
+# en sont protégés (cf. COMPOSE) ; une recette qui a besoin d'une valeur de .env
+# après sync-env doit relire le fichier, pas l'environnement.
 ifneq (,$(wildcard ./.env))
 	include .env
 	export
+	# Clés du .env au format canonique `CLE=…` (le seul que sync-env écrit), hors
+	# configuration du CLI et de compose (COMPOSE_*, DOCKER_*, proxys, BUILDKIT) :
+	# sync-env ne les réécrit pas, on n'y touche pas — comportement inchangé.
+	ENV_FILE_KEYS := $(filter-out COMPOSE_% DOCKER_% HTTP_PROXY HTTPS_PROXY NO_PROXY http_proxy https_proxy no_proxy BUILDKIT,$(shell sed -n 's/^\([A-Za-z_][A-Za-z0-9_]*\)=.*/\1/p' .env))
 endif
 
 .PHONY: pull help sync-env sync-hub-host ssl dev up-dev build up down down-dev \
         restart restart-api restart-frontend logs logs-api logs-db \
-        ensure-api-fresh test test-seq test-cov test-docker test-docker-cov \
+        ensure-api-fresh test test-outillage test-seq test-cov test-docker test-docker-cov \
         health health-detailed version \
         db-shell clean clean-all init ai-index bump-patch bump-minor bump-major \
-        update-ds sync-hub-tooling sync-hub-tooling-check
+        update-ds hub-mcp-check sync-skills sync-skills-check lint \
+        print-compose manifest manifest-check \
+        sync-template sync-template-apply
 
-COMPOSE      = docker compose -f docker-compose.yml
-COMPOSE_DEV  = docker compose -f docker-compose.yml -f docker-compose.dev.yml
+# docker-compose.override.yml : spécificités d'app (services, volumes historiques,
+# réseaux propres) — possédé par l'app, hors manifeste ; le Makefile et les compose
+# du gabarit restent des copies pures. Compose ne le fusionne PAS de lui-même dès
+# qu'on passe -f : chaque variable COMPOSE* le porte, après les fichiers du gabarit
+# (la cible HTTPS l'hérite via $(COMPOSE)). Les cibles propres à l'app vivent dans
+# app.mk (inclus en dernière ligne).
+OVERRIDE    := $(wildcard docker-compose.override.yml)
+
+# docker compose lit .env lui-même, À CHAUD — mais l'environnement du shell prime
+# sur .env pour son interpolation. Les clés du .env exportées par make (figées au
+# parsing) écrasaient donc le .env fraîchement aligné par sync-env : à chaque
+# montée, l'API était construite sur la version de socle précédente (il fallait
+# lancer le build deux fois). → on retire ces clés de l'environnement de compose,
+# qui relit le fichier. Sauf surcharge explicite `make build CLE=valeur`, qui reste
+# prioritaire (origine « command line » : non retirée).
+COMPOSE_ENV  = env $(foreach k,$(ENV_FILE_KEYS),$(if $(filter command line,$(origin $(k))),,-u $(k)))
+COMPOSE      = $(COMPOSE_ENV) docker compose -f docker-compose.yml $(if $(OVERRIDE),-f $(OVERRIDE))
+COMPOSE_DEV  = $(COMPOSE_ENV) docker compose -f docker-compose.yml -f docker-compose.dev.yml $(if $(OVERRIDE),-f $(OVERRIDE))
 
 # Stamp du dernier rebuild api assuré (consommé par check_image_freshness.py)
 STAMP_FILE   = .api-image.stamp
@@ -36,7 +66,7 @@ help: ## Afficher cette aide
 	@echo "╔══════════════════════════════════════════════════╗"
 	@echo "║          HUBapp Template - Commandes            ║"
 	@echo "╚══════════════════════════════════════════════════╝"
-	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) | sort | \
+	@grep -hE '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) | sort | \
 		awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-15s\033[0m %s\n", $$1, $$2}'
 
 # === SSL / HTTPS ===
@@ -160,12 +190,22 @@ logs-db: ## Voir les logs de PostgreSQL
 # === TESTS ===
 
 XDIST_WORKERS ?= auto
+XDIST_DOCKER_WORKERS ?= 2   # en conteneur : plafond dédié (auto y ouvre trop de workers)
 
-test: ## Lancer les tests pytest sur l'hôte (SQLite en mémoire, rapide, parallèle)
+test: ## Lancer tous les tests du gabarit : backend (SQLite en mémoire, parallèle) + outillage (ACTIONS, scripts, harnois mcp-hub)
 	cd backend && python3 -m pytest -n $(XDIST_WORKERS) -v
+	$(MAKE) test-outillage
+
+test-outillage: ## Tests d'outillage sans socle : ACTIONS/PYTHON, scripts autonomes, harnois mcp-hub (aussi jouée en CI)
+	python3 -m pytest ACTIONS/PYTHON -q
+	python3 scripts/test_update_env.py && python3 scripts/test_set_app_subnet.py
+	HUB_MCP_TEST_MODE=1 bash tests/test_mcp_hub_wrapper.sh
 
 test-seq: ## Tests pytest séquentiels (debug flaky / ordre-dépendant)
 	cd backend && python3 -m pytest -v
+
+lint: ## ESLint du frontend (no-undef, hooks, vars inutilisées) — lancé aussi par `npm run build`
+	cd frontend && npm run lint
 
 lint-classes: ## Détecter les classes fantômes (JSX vs build HUBCSS — voir HUBCSS/docs/CASCADE.md)
 	cd frontend && npm run lint:classes
@@ -186,10 +226,15 @@ ensure-api-fresh: ## (interne) Rebuilder l'image api si les sources sont plus r�
 test-docker: ensure-api-fresh ## Lancer pytest dans le conteneur api (env Docker, image runtime)
 	# --user 1000 (appuser) : le conteneur démarre en root sans DAC_OVERRIDE,
 	# /app/storage (lock d'enregistrement) appartient à appuser → PermissionError sinon.
-	$(COMPOSE) exec --user 1000 api python -m pytest -n $(XDIST_WORKERS) -v
+	$(COMPOSE) exec --user 1000 api python -m pytest -n $(XDIST_DOCKER_WORKERS) -v
 
 test-docker-cov: ensure-api-fresh ## Pytest + couverture dans le conteneur api
-	$(COMPOSE) exec --user 1000 api python -m pytest -n $(XDIST_WORKERS) --cov=. --cov-report=term-missing -v
+	$(COMPOSE) exec --user 1000 api python -m pytest -n $(XDIST_DOCKER_WORKERS) --cov=. --cov-report=term-missing -v
+
+# (test) Commande compose de production telle que `make build|up|down|logs` la lance —
+# consommée par backend/tests/test_makefile_compose_env.py (override, .env à chaud).
+print-compose:
+	@echo $(COMPOSE)
 
 # === SANTÉ ===
 
@@ -230,49 +275,113 @@ ai-index: ## Régénérer AI_INDEX.md (carte symboles pour assistants IA)
 
 bump-patch: ## Incrémenter la version patch (x.y.Z)
 	python3 scripts/bump_version.py patch
+	@if [ -f scripts/build_manifest.py ]; then $(MAKE) --no-print-directory manifest; fi
 
 bump-minor: ## Incrémenter la version minor (x.Y.0)
 	python3 scripts/bump_version.py minor
+	@if [ -f scripts/build_manifest.py ]; then $(MAKE) --no-print-directory manifest; fi
 
 bump-major: ## Incrémenter la version major (X.0.0)
 	python3 scripts/bump_version.py major
+	@if [ -f scripts/build_manifest.py ]; then $(MAKE) --no-print-directory manifest; fi
+
+# === MANIFESTE (gabarit : scripts/build_manifest.py n'est pas livré aux apps) ===
+# template-manifest.yaml classe tout fichier suivi du gabarit (COPY, MERGE, …) et
+# enregistre le sha256 des copies pures ; INITIALISE l'applique, la CI le vérifie.
+
+manifest: ## (gabarit) Régénérer template-manifest.yaml — tout fichier suivi classé, hashes des copies pures
+	@if [ -f scripts/build_manifest.py ]; then python3 scripts/build_manifest.py; else echo "manifest : gabarit seulement (scripts/build_manifest.py absent d'une app)"; fi
+
+manifest-check: ## (gabarit, CI) Vérifier le manifeste — fichier suivi non classé ou hash périmé → échec
+	@if [ -f scripts/build_manifest.py ]; then python3 scripts/build_manifest.py --check; else echo "manifest-check : gabarit seulement (scripts/build_manifest.py absent d'une app) — rien à vérifier"; fi
 
 # === DESIGN SYSTEM (HUBCSS seed) ===
 
 update-ds: ## Synchroniser le seed HUBCSS (vendor, sha256 vérifiés) — source : ../../HUBCSS, HUBCSS_DIR ou --from
 	@python3 scripts/update_design_system.py
+	@if [ -f scripts/build_manifest.py ]; then $(MAKE) --no-print-directory manifest; fi
 
-# === OUTILLAGE HUB (MCP + plugin opencode) ===
-# Sources de vérité : MCP = dépôt dédié hub-mcp/ (canonique, resync fichier à
-# fichier — jamais un clone) ; plugin = CE dépôt (le hub.ts du template est la
-# référence : les apps le reçoivent au scaffold/migration — la copie du
-# méta-repo est en retard et ne doit JAMAIS écraser celle du template).
-#
-# Résolution robuste des chemins : racine du template, APPS/<slug> ou
-# worktree (.worktrees/_agents/<branche>) — premier existant, sinon défaut.
-HUB_MCP_SRC ?= $(shell for d in ../hub-mcp ../../hub-mcp ../../../hub-mcp ../../../../hub-mcp ../../../../../hub-mcp; do [ -f "$$d/hub_mcp/server.py" ] && echo "$$d/hub_mcp" && break; done)
-ifeq ($(strip $(HUB_MCP_SRC)),)
-HUB_MCP_SRC := ../hub-mcp/hub_mcp
-endif
-# hub.ts : soi-même d'abord ; une app garde le sien, sinon l'ancêtre le plus
-# proche qui en a un.
-HUB_STACK_DIR ?= $(shell for d in . .. ../.. ../../.. ../../../..; do [ -f "$$d/.opencode/plugins/hub.ts" ] && echo "$$d" && break; done)
-ifeq ($(strip $(HUB_STACK_DIR)),)
-HUB_STACK_DIR := .
-endif
+# === OUTILLAGE HUB (MCP consommé comme paquet) ===
+# Plus aucune copie hub_mcp/ dans le dépôt (fin des copies + du re-stamp MIT) :
+# mcp-hub.sh installe le paquet hub-mcp publié (releases publiques
+# poulidor-hub/hub-mcp) dans le venv partagé du parc
+# (~/.local/share/poulidor/hub-mcp/venv), épinglé par HUB_MCP_VERSION
+# (.env / .env.example, défaut 0.17.2). Offline après le premier download
+# (cache ~/.cache/poulidor/hub-mcp/). Le plugin opencode
+# (.opencode/plugins/hub.ts) reste vendu avec le template — source de vérité :
+# CE dépôt (les apps le reçoivent au scaffold/migration ; la copie du
+# méta-repo ne doit JAMAIS écraser celle du template).
 
-sync-hub-tooling: ## Resynchroniser hub_mcp (depuis $(HUB_MCP_SRC)) + plugin opencode (depuis $(HUB_STACK_DIR))
-	@test -f "$(HUB_MCP_SRC)/server.py" || { echo "❌ $(HUB_MCP_SRC) introuvable (dépôt hub-mcp)"; exit 1; }
-	@test -f "$(HUB_STACK_DIR)/.opencode/plugins/hub.ts" || { echo "❌ $(HUB_STACK_DIR)/.opencode/plugins/hub.ts introuvable"; exit 1; }
-	@mkdir -p hub_mcp/tests .opencode/plugins
-	@cp "$(HUB_MCP_SRC)/"*.py hub_mcp/
-	@cp "$(HUB_MCP_SRC)/tests/"*.py hub_mcp/tests/
-	@cp "$(HUB_STACK_DIR)/.opencode/plugins/hub.ts" .opencode/plugins/hub.ts
-	@find hub_mcp -type d -name __pycache__ -exec rm -rf {} + 2>/dev/null || true
-	@echo "✅ Outillage Hub synchronisé (MCP: $(HUB_MCP_SRC), plugin: $(HUB_STACK_DIR))"
+hub-mcp-check: ## Vérifier que hub-mcp installé (venv partagé) == HUB_MCP_VERSION épinglée (CI)
+	@bash mcp-hub.sh --check
 
-sync-hub-tooling-check: ## Vérifier que la copie hub_mcp + plugin est synchro avec les sources (CI)
-	@diff -r -x __pycache__ -x .pytest_cache "$(HUB_MCP_SRC)" hub_mcp >/dev/null 2>&1 \
-		&& diff "$(HUB_STACK_DIR)/.opencode/plugins/hub.ts" .opencode/plugins/hub.ts >/dev/null 2>&1 \
-		&& echo "✅ Outillage Hub synchronisé" \
-		|| { echo "❌ Dérive détectée — lancez 'make sync-hub-tooling'"; exit 1; }
+# === MISE À NIVEAU DU GABARIT (sync-template) ===
+# scripts/sync_template.py est livré aux apps (COPY) : il compare la copie du
+# manifeste portée par l'app au gabarit du parc — HUBTEMPLATE_DIR, sinon trouvé
+# en remontant depuis l'app. `--check` est en lecture seule stricte ; `--apply`
+# n'écrit jamais .env, ne commite rien, sauvegarde tout ce qu'il remplace sous
+# .sync-template/<horodatage>/ et n'avance le pin APP_TEMPLATE_VERSION que s'il
+# a changé quelque chose. Conventions (fichiers possédés par l'app, adoption
+# d'une app ancienne) : docs/SYNC_TEMPLATE.md.
+
+HUBTEMPLATE_DIR ?= $(wildcard ../../HUBapp_TEMPLATE_base)
+
+sync-template: ## État de l'app face au gabarit du parc (lecture seule ; exit 1 si écart) — source : HUBTEMPLATE_DIR, sinon détectée
+	@HUBTEMPLATE_DIR="$(HUBTEMPLATE_DIR)" python3 scripts/sync_template.py --check
+
+sync-template-apply: ## Mettre l'app à niveau du gabarit (sauvegarde .sync-template/, jamais .env) — lancer sync-template d'abord ; cf. docs/SYNC_TEMPLATE.md
+	@HUBTEMPLATE_DIR="$(HUBTEMPLATE_DIR)" python3 scripts/sync_template.py --apply
+
+# === SKILLS (.opencode/skills — miroir du socle) ===
+# Le socle HUBsocle (.opencode/skills) est la SOURCE DE VÉRITÉ des skills d'app ;
+# cette copie du gabarit est un MIROIR resynchronisé (make sync-skills), conservé
+# ici pour que le scaffold (copie du dépôt entier) fournisse les skills même en
+# clone autonome du gabarit. Les apps scaffoldées réutilisent les mêmes cibles
+# (chemin du socle surchargeable).
+
+HUBSOCLE_DIR ?= $(wildcard ../HUBsocle ../../HUBsocle)
+SKILLS_SRC    = $(HUBSOCLE_DIR)/.opencode/skills
+SKILLS_DST    = .opencode/skills
+
+sync-skills: ## Resynchroniser .opencode/skills/ depuis le socle (HUBSOCLE_DIR, défaut ../HUBsocle ou ../../HUBsocle) ; n'efface pas les skills locaux absents du socle
+	@if [ ! -d "$(SKILLS_SRC)" ]; then \
+		echo "❌ Source absente : $(SKILLS_SRC) — socle introuvable ou sans .opencode/skills (branche skills non fusionnée ?)"; \
+		echo "   Surcharger le chemin : make sync-skills HUBSOCLE_DIR=<chemin vers HUBsocle>"; \
+		exit 1; \
+	fi; \
+	n=0; \
+	for skill in "$(SKILLS_SRC)"/*/; do \
+		[ -d "$$skill" ] || continue; \
+		name=$$(basename "$$skill"); \
+		rm -rf "$(SKILLS_DST)/$$name"; \
+		cp -a "$$skill" "$(SKILLS_DST)/$$name"; \
+		echo "  ↺ $$name"; \
+		n=$$((n + 1)); \
+	done; \
+	if [ "$$n" -eq 0 ]; then \
+		echo "❌ Aucun skill dans $(SKILLS_SRC) — chemin du socle probablement erroné."; \
+		exit 1; \
+	fi; \
+	echo "✅ $$n skills resynchronisés depuis $(SKILLS_SRC)"
+	@if [ -f scripts/build_manifest.py ]; then $(MAKE) --no-print-directory manifest; fi
+
+sync-skills-check: ## Vérifier la parité .opencode/skills/ ↔ socle sans écrire (échec si dérive ou source absente)
+	@if [ ! -d "$(SKILLS_SRC)" ]; then \
+		echo "❌ Source absente : $(SKILLS_SRC) — socle introuvable ou sans .opencode/skills (branche skills non fusionnée ?)"; \
+		echo "   Surcharger le chemin : make sync-skills-check HUBSOCLE_DIR=<chemin vers HUBsocle>"; \
+		exit 1; \
+	fi; \
+	if diff -rq "$(SKILLS_SRC)" "$(SKILLS_DST)" >/dev/null 2>&1; then \
+		echo "✅ $(SKILLS_DST)/ identique au socle ($(SKILLS_SRC))"; \
+	else \
+		echo "❌ Dérive entre $(SKILLS_DST)/ et le socle ($(SKILLS_SRC)) :"; \
+		diff -rq "$(SKILLS_SRC)" "$(SKILLS_DST)" | sed 's/^/    /'; \
+		exit 1; \
+	fi
+
+# === SPÉCIFICITÉS D'APP ===
+# Les cibles et variables propres à une app vivent dans app.mk — jamais dans ce
+# fichier, qui est une copie pure du gabarit (byte-identique dans toute app à
+# niveau). `-include` : facultatif, aucune erreur sans le fichier. Inclus en
+# dernier : les cibles `## ` de l'app apparaissent dans `make help`.
+-include app.mk

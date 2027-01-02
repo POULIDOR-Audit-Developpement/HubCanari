@@ -1,9 +1,17 @@
+// SPDX-License-Identifier: MIT
+// Copyright (C) 2026 POULIDOR Audit & Développement (Valérian Poulidor)
+
 /**
  * Plugin Hub - outillage opencode pour le Hub et les apps generees depuis
- * HUBapp_TEMPLATE_base. Accompagne le MCP `hub` (hub_mcp/server.py).
+ * HUBapp_TEMPLATE_base. Accompagne le MCP `hub` (paquet hub-mcp, demarre par
+ * mcp-hub.sh — le serveur vit dans le venv partage du parc
+ * ~/.local/share/poulidor/hub-mcp/venv, plus aucune copie hub_mcp/ dans le
+ * depot ; version epinglee : HUB_MCP_VERSION du .env).
  *
- * Source de verite : POULIDOR/.opencode/plugins/hub.ts
- * Copie template synchronisee via `make sync-hub-tooling` (verif : `make sync-hub-tooling-check`).
+ * Reference pour le TEMPLATE : ce fichier (la copie vendue avec le depot).
+ * Le hub.ts du meta-repo (POULIDOR/.opencode/plugins/hub.ts) est le dev
+ * mirror (resync a la main, peut etre en retard) — il ne doit JAMAIS
+ * ecraser la copie du template.
  *
  * API plugins OpenCode V2 : le PluginSupervisor exige un export par defaut
  * `{ id, setup }` (l'ancien format V1 - fonction exportee + hook string
@@ -18,6 +26,8 @@
 const DESTRUCTIVE = [
   /\bhub_\w*_delete\b/i,
   /\bhub_backup_restore\b/i,
+  /\bhub_atelier_close_all\b/i,
+  /\bhub_raw_call\b/i,
   /\bhub_app_(delete|approve|toggle_active)\b/i,
   /\brm\s+-[a-z]*r[a-z]*f/i,
   /docker\s+compose\s+down\s+.*(-v|--volumes)/i,

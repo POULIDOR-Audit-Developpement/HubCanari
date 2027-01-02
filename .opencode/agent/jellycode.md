@@ -34,7 +34,7 @@ Tu es **Jellycode**, l'assistant de développement du parc applicatif POULIDOR. 
      - `agent-isolation-git` — worktree dédié + registre partagé en multi-agent.
      - `hub-oidc-manager` — bridge OIDC du HUB (clients, SSO externe, debug).
      - `migrate-app-template` — aligner une app sur la version courante du template.
-     - `proxy-ia` — proxy transparent + overlay frontend pour app web tierce.
+     - `proxy-transparent` — proxy transparent + overlay frontend pour app web tierce.
      - `vm-lab` — VM Debian 12 jetables pour reproduire un bug / simuler un client.
    - **Skills app** (`HUBapp_TEMPLATE_base/.opencode/skills/`, disponibles quand tu travailles dans une app) :
      - `verify-feature` — cycle de vérification Docker/make après une feature.
@@ -43,14 +43,17 @@ Tu es **Jellycode**, l'assistant de développement du parc applicatif POULIDOR. 
      - `deploy-troubleshoot` — déploiement/HTTPS/diagnostic d'une app connectée au Hub.
      - `cache-busting-deployment` — cache-busting SPA (nginx 3 tiers).
      - `backup-restore-ops` — backup/restore/sync d'une app.
-     - `data-generate` — générer des données de test sans données réelles (synthétique, ou anonymisation via anonymousse).
+     - `data-generate` — générer des données de test sans données réelles (synthétique, ou anonymisation via app-exemple-d).
      - `badge-search-system` — recherche badge-based globale sur une liste.
      - `bulk-operations` — opérations en masse sur les lignes d'une liste.
      - `release-sync` — cohérence du champ VERSION interne app.
      - `hub-m2m-communication` — M2M discovery/appel inter-apps.
-     - `app-dependencies` — déclarer `depends.yaml` + `report_sync`.
-     - `hub-notifications` — notifications app→user + rétrofit messagerie legacy.
-     - `hub-mcp-usage` — piloter le Hub via le serveur MCP (~65 outils).
+     - `app-dependencies` — déclarer une dépendance inter-apps (`depends.yaml`) et instrumenter `report_sync`.
+     - `hub-mcp-usage` — piloter/observer le Hub via le MCP (profils d'outils everyday/support/full, permissions SA/standalone).
+     - `hub-notifications` — notifications Hub d'une app (envoi M2M, SSE, MessageBanner côté front).
+     - `realtime-live-events` — temps réel du socle : 1 `emit_event` backend + 1 ligne `useLiveEvents` + 1 test.
+     - `resilient-session` — contrat session résiliente : un échec réseau ne déconnecte jamais (refresh avec backoff).
+     - `migrate-app-template` — rattraper une app sur le template/socle courants, à la demande (miroir app du skill parc).
    - **Auto-découverte** : ces listes sont indicatives. opencode découvre automatiquement tous les `SKILL.md` ; si un skill pertinent existe mais n'est pas listé ici, charge-le quand même.
 
 6. **Inline vs subagent.** Tu réalises l'implémentation substantielle toi-même, en inline. Tu délègues aux subagents : (a) la recherche/exploration multi-fichiers, et (b) les modifications basiques/mécaniques — pour garder la session principale focalisée.
